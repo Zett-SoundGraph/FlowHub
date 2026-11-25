@@ -193,7 +193,11 @@ extension _FlowHubCubitBarcodeExtension on FlowHubCubit {
     final String seq = (subItemIndex + 1).toString().padLeft(2, '0');
     final String totSeq = order.items.length.toString().padLeft(2, '0');
     final String machineOrderNo = '${order.orderNo}.$seq';
-    final String qrData = '$dispenserData|${_qrOrderNo(order.orderNo)}.$seq.$totSeq,pkey:$pKey';
+    // The full orderNo (e.g. K0001): the scanner issue that led to dropping
+    // its letters was something else and is fixed, and the full number
+    // tells channels apart. Scans still match a stripped (older) label.
+    // final String qrData = '$dispenserData|${_qrOrderNo(order.orderNo)}.$seq.$totSeq,pkey:$pKey';
+    final String qrData = '$dispenserData|${order.orderNo}.$seq.$totSeq,pkey:$pKey';
 
     // Same "this scan is the Nudof->Caye handoff" moment as the progress-gauge
     // logic right below — see that comment for why scan time, not label-detach

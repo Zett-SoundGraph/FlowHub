@@ -120,8 +120,19 @@ class OrderSyncSender {
   int _restFailures = 0;
   DateTime? _restRetryAt;
 
+  /// A reconnect happened and no tick has finished since.
+  bool _tickDue = false;
+
+  /// Pending orders the last tick could not publish over MQTT.
+  int _unsent = 0;
+
   /// Order versions Flow Manager rejected for good.
   Stream<OrderSyncRejection> get rejections => _rejections.stream;
+
+  /// Whether orders still have to go out first: a tick is running or due
+  /// after a reconnect, or pending orders were not published yet. The Flow
+  /// Log waits while this is true (orders always send before logs).
+  bool get hasUnsentOrders => _ticking || _tickDue || _unsent > 0;
 
   /// 1. Subscribes `order-ack` for the current and every later identity.
   /// 2. Tracks the connection: since when it is down (R4); on reconnect
@@ -147,6 +158,7 @@ class OrderSyncSender {
     if (connected) {
       _disconnectedSince = null;
       _attempts.clear();
+      _tickDue = true;
       unawaited(tick());
     } else {
       _disconnectedSince ??= _now();
@@ -171,6 +183,7 @@ class OrderSyncSender {
       );
       final Set<int?> pendingIds = pending.map((r) => r.id).toSet();
       _attempts.removeWhere((int id, _) => !pendingIds.contains(id));
+      _unsent = 0;
       if (pending.isEmpty) return;
 
       final List<OrderRecordRaw> backlog = <OrderRecordRaw>[];
@@ -208,6 +221,9 @@ class OrderSyncSender {
           }
         }
       }
+      _unsent = connected
+          ? live.where((OrderRecordRaw r) => _attempts[r.id] == null).length
+          : 0;
       final List<({OrderRecordRaw record, String reason})> rest =
           <({OrderRecordRaw record, String reason})>[
             for (final OrderRecordRaw r in backlog)
@@ -226,6 +242,7 @@ class OrderSyncSender {
       Log.e(_tag, 'Tick failed: $e');
     } finally {
       _ticking = false;
+      _tickDue = false;
     }
   }
 

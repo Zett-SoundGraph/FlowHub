@@ -127,6 +127,10 @@ class OrderRepositoryImpl implements OrderRepository {
       _mqttDataSource.publishCayeCleaning(message);
 
   @override
+  Future<void> publishNudofDispense(NudofDispenseMessage message) =>
+      _mqttDataSource.publishNudofDispense(message);
+
+  @override
   Future<void> publishWledApi(WledDevice device, Map<String, dynamic> body) =>
       _mqttDataSource.publishWledApi(device, body);
 

@@ -67,6 +67,9 @@ abstract class OrderRepository {
   /// Leader-only: broadcasts a Caye 0x03 Cleaning Event Report on its own
   /// non-retained topic.
   Future<void> publishCayeCleaning(CayeEventMessage message);
+  /// Leader-only: announces a Nudof dispense end on its own non-retained
+  /// topic.
+  Future<void> publishNudofDispense(NudofDispenseMessage message);
   /// See IMqttDataSource.publishWledApi's doc comment.
   Future<void> publishWledApi(WledDevice device, Map<String, dynamic> body);
   /// See IMqttDataSource.wledOnlineStream's doc comment.
