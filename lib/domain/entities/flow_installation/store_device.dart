@@ -12,6 +12,9 @@ class StoreDevice {
     required this.releaseNote,
     required this.updateAvailable,
     required this.updateStatus,
+    this.releaseDate,
+    this.installedAt,
+    this.update,
   });
 
   final String deviceId;
@@ -26,24 +29,73 @@ class StoreDevice {
   /// Installed Flow App version; empty when unknown.
   final String currentVersion;
 
-  /// Version ID of the latest build for this device, used to request it.
+  /// Version ID of the build this device should run (its "Latest").
   final int? latestVersionId;
   final String latestVersion;
+
+  /// Release note of [latestVersion].
   final String releaseNote;
 
-  /// A newer build than [currentVersion] exists.
+  /// The device is behind [latestVersion].
   final bool updateAvailable;
 
-  /// Last update request state FlowManager holds (e.g. `QUEUED`,
+  /// Status of the device's latest update request (e.g. `QUEUED`,
   /// `COMPLETED`, `FAILED`); empty when there was none.
   final String updateStatus;
+
+  /// When [latestVersion] was released.
+  final DateTime? releaseDate;
+
+  /// When the device's latest update completed.
+  final DateTime? installedAt;
+
+  /// The device's latest update request, if any.
+  final DeviceUpdateInfo? update;
+
+  bool get isOnline => deviceStatus == 'ONLINE';
 }
 
-/// The store's devices plus how many update requests are still open.
+/// The latest update request of a device (`update` of a device/state row).
+class DeviceUpdateInfo {
+  const DeviceUpdateInfo({
+    required this.requestId,
+    required this.status,
+    required this.isRollback,
+    required this.targetVersion,
+    this.progressPercent,
+    this.attemptNo,
+    this.maxAttempts,
+    this.failureReason,
+    this.waitReason,
+    this.finishedAt,
+  });
+
+  final String requestId;
+
+  /// e.g. QUEUED, RECEIVED, WAITING, DOWNLOADING, INSTALLING, COMPLETED,
+  /// FAILED.
+  final String status;
+  final bool isRollback;
+  final String targetVersion;
+  final int? progressPercent;
+  final int? attemptNo;
+  final int? maxAttempts;
+
+  /// Why it failed (e.g. `INSTALL_FAILED`).
+  final String? failureReason;
+
+  /// Why it waits (e.g. `SERVING_ORDER`).
+  final String? waitReason;
+  final DateTime? finishedAt;
+
+  bool get isFinished => status == 'COMPLETED' || status == 'FAILED';
+}
+
+/// The store's devices plus how many are behind.
 class StoreDevices {
   const StoreDevices({required this.pending, required this.devices});
 
-  /// Update requests not finished yet.
+  /// Devices that are behind.
   final int pending;
   final List<StoreDevice> devices;
 

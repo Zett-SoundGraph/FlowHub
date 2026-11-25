@@ -1,20 +1,41 @@
 import 'package:flowhub/core/theme/app_theme.dart';
-import 'package:flowhub/domain/entities/flow_installation/flow_app_update_progress.dart';
-import 'package:flowhub/domain/entities/flow_installation/store_device.dart';
+import 'package:flowhub/presentation/cubit/update_manager/update_device_view.dart';
 import 'package:flowhub/presentation/cubit/update_manager/update_manager_cubit.dart';
 import 'package:flowhub/presentation/cubit/update_manager/update_manager_state.dart';
 import 'package:flowhub/presentation/widgets/flowhub_sub_screen_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-/// Flow Installation: the store's devices, their Flow App versions, update
-/// buttons and live update progress. Basic layout until the design is final.
-class UpdateManagerScreen extends StatelessWidget {
+import 'widgets/um_device_card.dart';
+import 'widgets/um_parts.dart';
+
+/// Flow Installation (Figma "Update Manager"): the store's devices grouped
+/// by state, with a summary header, one banner, version pickers, update /
+/// retry / rollback buttons and live progress.
+class UpdateManagerScreen extends StatefulWidget {
   const UpdateManagerScreen({super.key});
 
-  static const Color _text = Color(0xFF1A1C1E);
-  static const Color _subText = Color(0x941A1C1E);
-  static const Color _accent = Color(0xFF3895C4);
+  @override
+  State<UpdateManagerScreen> createState() => _UpdateManagerScreenState();
+}
+
+class _UpdateManagerScreenState extends State<UpdateManagerScreen> {
+  /// Card keys, to scroll to a device on "View".
+  final Map<String, GlobalKey> _cardKeys = <String, GlobalKey>{};
+
+  /// Sections top to bottom.
+  static const List<(DeviceCardKind, String)> _sections =
+      <(DeviceCardKind, String)>[
+        (DeviceCardKind.failed, 'Needs attention'),
+        (DeviceCardKind.available, 'Updates available'),
+        (DeviceCardKind.inProgress, 'In progress'),
+        (DeviceCardKind.offline, 'Offline'),
+        (DeviceCardKind.upToDate, 'Up to date'),
+        (DeviceCardKind.unknown, 'Last known status'),
+      ];
+
+  GlobalKey _keyOf(String deviceId) =>
+      _cardKeys.putIfAbsent(deviceId, GlobalKey.new);
 
   @override
   Widget build(BuildContext context) {
@@ -22,269 +43,359 @@ class UpdateManagerScreen extends StatelessWidget {
     return FlowHubSubScreenScaffold(
       scale: scale,
       title: 'Update Manager',
-      headerIconAsset: 'assets/images/sync.png',
+      headerIconAsset: 'assets/images/monitor.png',
       headerIconWidth: 40,
       headerIconHeight: 40,
-      headerIconLeft: 56,
-      headerTitleGap: 48,
-      body: BlocBuilder<UpdateManagerCubit, UpdateManagerState>(
+      headerIconLeft: 52,
+      headerTitleGap: 45,
+      body: BlocConsumer<UpdateManagerCubit, UpdateManagerState>(
+        listenWhen: (UpdateManagerState a, UpdateManagerState b) =>
+            a.focusSeq != b.focusSeq,
+        listener: (BuildContext context, UpdateManagerState state) {
+          final String? id = state.focusDeviceId;
+          if (id == null) {
+            return;
+          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final BuildContext? card = _cardKeys[id]?.currentContext;
+            if (card != null) {
+              Scrollable.ensureVisible(
+                card,
+                duration: const Duration(milliseconds: 300),
+                alignment: 0.1,
+              );
+            }
+          });
+        },
         builder: (BuildContext context, UpdateManagerState state) {
           final UpdateManagerCubit cubit = context.read<UpdateManagerCubit>();
-          return Padding(
-            padding: EdgeInsets.symmetric(horizontal: 48 * scale),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _Toolbar(scale: scale, state: state, cubit: cubit),
-                if (state.message != null) ...<Widget>[
-                  SizedBox(height: 16 * scale),
-                  _MessageBox(scale: scale, message: state.message!),
-                ],
-                SizedBox(height: 24 * scale),
-                Expanded(child: _body(scale, state, cubit)),
-              ],
+          if (state.status == UpdateManagerStatus.loading &&
+              state.devices.isEmpty) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final List<DeviceView> views = cubit.views;
+          final UpdateSummary summary = DeviceViews.summary(views);
+          return ListView(
+            padding: EdgeInsets.fromLTRB(
+              48 * scale,
+              0,
+              48 * scale,
+              48 * scale,
             ),
+            children: <Widget>[
+              _Summary(
+                scale: scale,
+                state: state,
+                summary: summary,
+                onRefresh: cubit.refresh,
+                onUpdateAll: cubit.updateAll,
+              ),
+              if (state.banner != null) ...<Widget>[
+                SizedBox(height: 40 * scale),
+                _Banner(
+                  scale: scale,
+                  banner: state.banner!,
+                  onDismiss: cubit.dismissBanner,
+                  onRetry: cubit.refresh,
+                  onView: cubit.viewDevice,
+                ),
+              ],
+              if (views.isEmpty)
+                Padding(
+                  padding: EdgeInsets.only(top: 80 * scale),
+                  child: Center(
+                    child: Text(
+                      state.status == UpdateManagerStatus.error
+                          ? 'Could not load the store devices.'
+                          : 'No devices in this store.',
+                      style: umText(scale, 24, color: UmColors.subText),
+                    ),
+                  ),
+                ),
+              for (final (DeviceCardKind kind, String title) in _sections)
+                ..._section(scale, state, cubit, views, kind, title),
+            ],
           );
         },
       ),
     );
   }
 
-  Widget _body(double scale, UpdateManagerState state, UpdateManagerCubit cubit) {
-    if (state.status == UpdateManagerStatus.loading && state.devices.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (state.devices.isEmpty) {
-      return Center(
-        child: Text(
-          state.status == UpdateManagerStatus.error
-              ? 'Could not load the store devices.'
-              : 'No devices in this store.',
-          style: _style(scale, 26, _subText),
-        ),
-      );
-    }
-    return ListView.separated(
-      padding: EdgeInsets.only(bottom: 48 * scale),
-      itemCount: state.devices.length,
-      separatorBuilder: (_, __) => SizedBox(height: 16 * scale),
-      itemBuilder: (BuildContext context, int index) {
-        final StoreDevice device = state.devices[index];
-        return _DeviceCard(
-          scale: scale,
-          device: device,
-          progress: state.progress[device.deviceId],
-          requesting: state.requesting.contains(device.deviceId),
-          onUpdate: () => cubit.update(device.deviceId),
-        );
-      },
-    );
-  }
-
-  static TextStyle _style(
+  List<Widget> _section(
     double scale,
-    double size,
-    Color color, {
-    FontWeight weight = FontWeight.w400,
-  }) => TextStyle(
-    fontFamily: flowhubFontFamily,
-    fontSize: size * scale,
-    fontWeight: weight,
-    color: color,
-  );
-}
-
-class _Toolbar extends StatelessWidget {
-  const _Toolbar({required this.scale, required this.state, required this.cubit});
-
-  final double scale;
-  final UpdateManagerState state;
-  final UpdateManagerCubit cubit;
-
-  @override
-  Widget build(BuildContext context) {
-    final int updatable =
-        state.devices.where((StoreDevice d) => d.updateAvailable).length;
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            '$updatable update(s) available'
-            '${state.pending > 0 ? ' · ${state.pending} in progress' : ''}',
-            style: UpdateManagerScreen._style(
-              scale,
-              28,
-              UpdateManagerScreen._text,
-              weight: FontWeight.w700,
+    UpdateManagerState state,
+    UpdateManagerCubit cubit,
+    List<DeviceView> views,
+    DeviceCardKind kind,
+    String title,
+  ) {
+    final List<DeviceView> list = <DeviceView>[
+      for (final DeviceView v in views)
+        if (v.kind == kind) v,
+    ];
+    if (list.isEmpty) {
+      return const <Widget>[];
+    }
+    return <Widget>[
+      SizedBox(height: 48 * scale),
+      Row(
+        children: <Widget>[
+          Text(title, style: umText(scale, 26, weight: FontWeight.w600)),
+          SizedBox(width: 12 * scale),
+          Container(
+            width: 34 * scale,
+            height: 34 * scale,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: UmColors.pill,
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              '${list.length}',
+              style: umText(scale, 21, weight: FontWeight.w600),
             ),
           ),
+        ],
+      ),
+      SizedBox(height: 20 * scale),
+      for (final DeviceView v in list)
+        UmDeviceCard(
+          key: _keyOf(v.deviceId),
+          scale: scale,
+          view: v,
+          expanded: state.expanded.contains(v.deviceId),
+          focused: state.focusDeviceId == v.deviceId &&
+              state.expanded.contains(v.deviceId),
+          builds: state.builds[v.deviceId],
+          updateTarget: cubit.updateTargetOf(v.device),
+          rollbackTarget: cubit.rollbackTargetOf(v.deviceId),
+          requesting: state.requesting.contains(v.deviceId),
+          actions: UmCardActions(
+            onToggle: () => cubit.toggleExpanded(v.deviceId),
+            onUpdate: () => cubit.update(v.deviceId),
+            onRollBack: () => cubit.rollBack(v.deviceId),
+            onSelect: (int versionId) =>
+                cubit.selectVersion(v.deviceId, versionId),
+            onUseLatest: () => cubit.useLatest(v.deviceId),
+          ),
         ),
-        OutlinedButton(
-          onPressed: state.status == UpdateManagerStatus.loading
-              ? null
-              : cubit.load,
-          child: Text('Refresh', style: UpdateManagerScreen._style(scale, 24, UpdateManagerScreen._accent)),
-        ),
-        SizedBox(width: 16 * scale),
-        FilledButton(
-          onPressed: updatable == 0 || state.requesting.isNotEmpty
-              ? null
-              : cubit.updateAll,
-          child: Text('Update all', style: UpdateManagerScreen._style(scale, 24, Colors.white)),
-        ),
-      ],
-    );
+    ];
   }
 }
 
-class _MessageBox extends StatelessWidget {
-  const _MessageBox({required this.scale, required this.message});
-
-  final double scale;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.all(20 * scale),
-    decoration: BoxDecoration(
-      color: UpdateManagerScreen._accent.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(12 * scale),
-    ),
-    child: Text(
-      message,
-      style: UpdateManagerScreen._style(scale, 22, UpdateManagerScreen._text),
-    ),
-  );
-}
-
-class _DeviceCard extends StatelessWidget {
-  const _DeviceCard({
+/// Title, colored counts, "Last checked", Refresh and Update all (n).
+class _Summary extends StatelessWidget {
+  const _Summary({
     required this.scale,
-    required this.device,
-    required this.progress,
-    required this.requesting,
-    required this.onUpdate,
+    required this.state,
+    required this.summary,
+    required this.onRefresh,
+    required this.onUpdateAll,
   });
 
   final double scale;
-  final StoreDevice device;
-  final FlowAppUpdateProgress? progress;
-  final bool requesting;
-  final VoidCallback onUpdate;
+  final UpdateManagerState state;
+  final UpdateSummary summary;
+  final VoidCallback onRefresh;
+  final VoidCallback onUpdateAll;
 
   @override
   Widget build(BuildContext context) {
-    final FlowAppUpdateProgress? live = progress;
-    final bool running = live != null && !live.isFinal;
-    return Container(
-      padding: EdgeInsets.all(28 * scale),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16 * scale),
-        border: Border.all(color: const Color(0x1A1A1C1E)),
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  device.deviceName.isEmpty ? device.deviceId : device.deviceName,
-                  style: UpdateManagerScreen._style(
-                    scale,
-                    28,
-                    UpdateManagerScreen._text,
-                    weight: FontWeight.w700,
-                  ),
-                ),
-                SizedBox(height: 4 * scale),
-                Text(
-                  '${device.appType} · ${device.deviceStatus}',
-                  style: UpdateManagerScreen._style(scale, 22, UpdateManagerScreen._subText),
-                ),
-                SizedBox(height: 8 * scale),
-                Text(
-                  _versionText(),
-                  style: UpdateManagerScreen._style(scale, 24, UpdateManagerScreen._text),
-                ),
-                if (live != null) ...<Widget>[
-                  SizedBox(height: 12 * scale),
-                  _ProgressLine(scale: scale, report: live),
-                ],
-              ],
-            ),
-          ),
-          SizedBox(width: 24 * scale),
-          FilledButton(
-            onPressed: device.updateAvailable && !requesting && !running
-                ? onUpdate
-                : null,
-            child: requesting
-                ? SizedBox(
-                    width: 24 * scale,
-                    height: 24 * scale,
-                    child: const CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text('Update', style: UpdateManagerScreen._style(scale, 24, Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _versionText() {
-    final String current =
-        device.currentVersion.isEmpty ? '—' : device.currentVersion;
-    if (!device.updateAvailable) {
-      return 'Version $current (latest)';
-    }
-    return 'Version $current → ${device.latestVersion}';
-  }
-}
-
-class _ProgressLine extends StatelessWidget {
-  const _ProgressLine({required this.scale, required this.report});
-
-  final double scale;
-  final FlowAppUpdateProgress report;
-
-  @override
-  Widget build(BuildContext context) {
-    final bool failed = report.state == 'FAILED';
-    final Color color = failed ? const Color(0xFFD32F2F) : UpdateManagerScreen._accent;
-    final int? percent = report.progress;
-    return Column(
+    final bool online = state.tabletOnline;
+    final bool allGood = online && summary.allUpToDate;
+    final List<(Color, String, Color, FontWeight)> legend = online
+        ? <(Color, String, Color, FontWeight)>[
+            if (summary.failed > 0)
+              (UmColors.red, '${summary.failed} failed', UmColors.red, FontWeight.w400),
+            if (summary.ready > 0)
+              (UmColors.lightBlue, '${summary.ready} ready to update', UmColors.text, FontWeight.w600),
+            if (summary.updating > 0)
+              summary.finishing == summary.updating
+                  ? (UmColors.navy, '${summary.finishing} finishing', UmColors.text, FontWeight.w400)
+                  : (UmColors.navy, '${summary.updating} updating', UmColors.text, FontWeight.w400),
+            if (summary.offline > 0)
+              (UmColors.red, '${summary.offline} offline', UmColors.subText, FontWeight.w400),
+            if (summary.updatedRecently > 0 && !allGood)
+              (UmColors.green, '${summary.updatedRecently} updated just now', UmColors.green, FontWeight.w400),
+          ]
+        : const <(Color, String, Color, FontWeight)>[];
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          _label(),
-          style: UpdateManagerScreen._style(scale, 22, color, weight: FontWeight.w700),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  if (allGood) ...<Widget>[
+                    Icon(
+                      Icons.check_circle_outline,
+                      size: 32 * scale,
+                      color: UmColors.green,
+                    ),
+                    SizedBox(width: 16 * scale),
+                  ],
+                  Text(
+                    _title(online, allGood),
+                    style: umText(scale, 32, weight: FontWeight.w600),
+                  ),
+                ],
+              ),
+              if (legend.isNotEmpty) ...<Widget>[
+                SizedBox(height: 8 * scale),
+                Wrap(
+                  spacing: 24 * scale,
+                  children: <Widget>[
+                    for (final (Color dot, String text, Color color, FontWeight weight)
+                        in legend)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Container(
+                            width: 10 * scale,
+                            height: 10 * scale,
+                            decoration: BoxDecoration(
+                              color: dot,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          SizedBox(width: 10 * scale),
+                          Text(
+                            text,
+                            style: umText(scale, 22, color: color, weight: weight),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ],
+              SizedBox(height: 8 * scale),
+              Text(
+                'Last checked ${umTime(state.loadedAt)}',
+                style: umText(scale, 21, color: UmColors.subText),
+              ),
+            ],
+          ),
         ),
-        if (report.state == 'DOWNLOADING' && percent != null) ...<Widget>[
-          SizedBox(height: 8 * scale),
-          LinearProgressIndicator(value: percent / 100, color: color),
+        UmLinkButton(
+          scale: scale,
+          label: 'Refresh',
+          icon: Icons.refresh,
+          size: 22,
+          onPressed: onRefresh,
+        ),
+        if (online && summary.needUpdate > 0) ...<Widget>[
+          SizedBox(width: 24 * scale),
+          UmPrimaryButton(
+            scale: scale,
+            label: 'Update all (${summary.needUpdate})',
+            onPressed: onUpdateAll,
+          ),
         ],
       ],
     );
   }
 
-  /// e.g. "DOWNLOADING 40% (attempt 1/3)", "WAITING — SERVING_ORDER".
-  String _label() {
-    final StringBuffer text = StringBuffer(report.state);
-    if (report.state == 'DOWNLOADING' && report.progress != null) {
-      text.write(' ${report.progress}%');
+  /// The biggest of need-an-update / updating / offline names the screen
+  /// (ties in that order).
+  String _title(bool online, bool allGood) {
+    if (!online) {
+      return "Can't check for updates";
     }
-    if (report.attempt != null && report.maxAttempts != null) {
-      text.write(' (attempt ${report.attempt}/${report.maxAttempts})');
+    if (allGood) {
+      return 'All devices are up to date';
     }
-    final String? why = report.waitReason ?? report.reason;
-    if (why != null && why.isNotEmpty) {
-      text.write(' — $why');
+    final int need = summary.needUpdate;
+    final int updating = summary.updating;
+    final int offline = summary.offline;
+    if (need >= updating && need >= offline && need > 0) {
+      return need == 1
+          ? '1 device needs an update'
+          : '$need devices need an update';
     }
-    if (report.rolledBack == true) {
-      text.write(' — rolled back');
+    if (updating >= offline && updating > 0) {
+      if (summary.finishing == updating) {
+        return updating == 1
+            ? '1 device is finishing its update'
+            : '$updating devices are finishing their update';
+      }
+      return updating == 1 ? '1 device is updating' : '$updating devices are updating';
     }
-    return text.toString();
+    return offline == 1 ? '1 device is offline' : '$offline devices are offline';
+  }
+}
+
+/// The one banner: info / success / error / offline, with View or Try again
+/// and a close button.
+class _Banner extends StatelessWidget {
+  const _Banner({
+    required this.scale,
+    required this.banner,
+    required this.onDismiss,
+    required this.onRetry,
+    required this.onView,
+  });
+
+  final double scale;
+  final UpdateBanner banner;
+  final VoidCallback onDismiss;
+  final VoidCallback onRetry;
+  final ValueChanged<String> onView;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color background, IconData icon, Color iconColor) = switch (banner.kind) {
+      UpdateBannerKind.success => (
+        UmColors.successBanner,
+        Icons.check_circle_outline,
+        UmColors.green,
+      ),
+      UpdateBannerKind.error || UpdateBannerKind.offline => (
+        UmColors.errorBanner,
+        Icons.error_outline,
+        UmColors.darkRed,
+      ),
+      UpdateBannerKind.info => (
+        UmColors.infoBanner,
+        Icons.info_outline,
+        UmColors.accent,
+      ),
+    };
+    final String? deviceId = banner.deviceId;
+    final bool retry =
+        banner.kind == UpdateBannerKind.error ||
+        banner.kind == UpdateBannerKind.offline;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 24 * scale, vertical: 20 * scale),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(16 * scale),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 30 * scale, color: iconColor),
+          SizedBox(width: 16 * scale),
+          Expanded(child: Text(banner.message, style: umText(scale, 21))),
+          if (deviceId != null)
+            UmLinkButton(
+              scale: scale,
+              label: 'View',
+              onPressed: () => onView(deviceId),
+            )
+          else if (retry)
+            UmLinkButton(scale: scale, label: 'Try again', onPressed: onRetry),
+          SizedBox(width: 16 * scale),
+          InkWell(
+            borderRadius: BorderRadius.circular(20 * scale),
+            onTap: onDismiss,
+            child: Padding(
+              padding: EdgeInsets.all(6 * scale),
+              child: Icon(Icons.close, size: 30 * scale, color: UmColors.subText),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

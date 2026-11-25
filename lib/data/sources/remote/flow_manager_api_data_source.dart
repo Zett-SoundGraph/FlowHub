@@ -13,9 +13,15 @@ abstract interface class IFlowManagerApiDataSource {
   /// `GET /api/v2/rest/device/state?storeId=`
   Future<Map<String, dynamic>> getDeviceState(String storeId);
 
-  /// `POST /api/v2/rest/store/version/update` with `{devices:[{deviceId}]}`
-  /// (no versionId: each device gets its latest build).
-  Future<Map<String, dynamic>> requestUpdate(List<String> deviceIds);
+  /// `GET /api/v2/rest/store/version/builds?storeId=&deviceId=`
+  Future<Map<String, dynamic>> getDeviceBuilds(String storeId, String deviceId);
+
+  /// `POST /api/v2/rest/store/version/update` with
+  /// `{devices:[{deviceId, versionId?}]}` (no versionId: the device gets its
+  /// latest build).
+  Future<Map<String, dynamic>> requestUpdate(
+    List<({String deviceId, int? versionId})> devices,
+  );
 
   /// `POST /api/v2/rest/order/sync`: up to 100 order messages (each exactly
   /// the MQTT order message). Returns `results`, one per message in request
@@ -54,12 +60,32 @@ class FlowManagerApiDataSource implements IFlowManagerApiDataSource {
   );
 
   @override
-  Future<Map<String, dynamic>> requestUpdate(List<String> deviceIds) => _data(
+  Future<Map<String, dynamic>> getDeviceBuilds(
+    String storeId,
+    String deviceId,
+  ) => _data(
+    _dio.get<Map<String, dynamic>>(
+      '/api/v2/rest/store/version/builds',
+      queryParameters: <String, dynamic>{
+        'storeId': storeId,
+        'deviceId': deviceId,
+      },
+    ),
+  );
+
+  @override
+  Future<Map<String, dynamic>> requestUpdate(
+    List<({String deviceId, int? versionId})> devices,
+  ) => _data(
     _dio.post<Map<String, dynamic>>(
       '/api/v2/rest/store/version/update',
       data: <String, dynamic>{
         'devices': <Map<String, dynamic>>[
-          for (final String id in deviceIds) <String, dynamic>{'deviceId': id},
+          for (final d in devices)
+            <String, dynamic>{
+              'deviceId': d.deviceId,
+              if (d.versionId != null) 'versionId': d.versionId,
+            },
         ],
       },
     ),
