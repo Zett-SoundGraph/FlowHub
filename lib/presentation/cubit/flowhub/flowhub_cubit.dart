@@ -15,12 +15,22 @@ import 'package:flowhub/domain/enums/wled_device.dart';
 import 'package:flowhub/domain/usecases/publish_wled_api_usecase.dart';
 import 'package:flowhub/domain/usecases/append_order_history_usecase.dart';
 import 'package:flowhub/domain/usecases/check_machine_availability_usecase.dart';
-import 'package:flowhub/domain/usecases/clear_live_orders_snapshot_usecase.dart';
+// import 'package:flowhub/domain/usecases/clear_live_orders_snapshot_usecase.dart';
 import 'package:flowhub/domain/usecases/complete_cooking_usecase.dart';
 import 'package:flowhub/domain/usecases/complete_pickup_usecase.dart';
 import 'package:flowhub/domain/usecases/connect_order_socket_usecase.dart';
 import 'package:flowhub/domain/repositories/device_repository.dart';
 import 'package:flowhub/domain/usecases/device/set_update_busy_check_usecase.dart';
+import 'package:flowhub/domain/entities/cloud/cloud_identity.dart';
+import 'package:flowhub/domain/repositories/cloud_repository.dart';
+import 'package:flowhub/domain/entities/order_sync/order_sync_rejection.dart';
+import 'package:flowhub/domain/repositories/order_store_repository.dart';
+import 'package:flowhub/domain/entities/pos_order/pos_order_ack.dart';
+import 'package:flowhub/domain/entities/pos_order/pos_order_message.dart';
+import 'package:flowhub/domain/exception/base_exception.dart';
+import 'package:fpdart/fpdart.dart' show Either;
+import 'package:flowhub/domain/repositories/pos_order_repository.dart';
+import 'package:flowhub/domain/usecases/pos_order/decide_pos_order_usecase.dart';
 import 'package:flowhub/domain/usecases/disconnect_order_socket_usecase.dart';
 import 'package:flowhub/domain/usecases/dispose_machine_usecase.dart';
 import 'package:flowhub/domain/usecases/dispose_printer_usecase.dart';
@@ -37,7 +47,7 @@ import 'package:flowhub/domain/usecases/get_recipe_ingredient_labels_usecase.dar
 import 'package:flowhub/domain/usecases/get_recipe_popup_ingredients_usecase.dart';
 import 'package:flowhub/domain/usecases/get_recipe_timing_usecase.dart';
 import 'package:flowhub/domain/usecases/get_recipe_version_usecase.dart';
-import 'package:flowhub/domain/usecases/load_live_orders_snapshot_usecase.dart';
+// import 'package:flowhub/domain/usecases/load_live_orders_snapshot_usecase.dart';
 import 'package:flowhub/domain/usecases/observe_machine_connection_usecase.dart';
 import 'package:flowhub/domain/usecases/observe_barcode_scan_usecase.dart';
 import 'package:flowhub/domain/usecases/observe_calibration_status_usecase.dart';
@@ -68,7 +78,7 @@ import 'package:flowhub/domain/usecases/publish_leader_update_usecase.dart';
 import 'package:flowhub/domain/usecases/reconnect_printer_usecase.dart';
 import 'package:flowhub/domain/usecases/resolve_menu_options_usecase.dart';
 import 'package:flowhub/domain/usecases/restart_app_usecase.dart';
-import 'package:flowhub/domain/usecases/save_live_orders_snapshot_usecase.dart';
+// import 'package:flowhub/domain/usecases/save_live_orders_snapshot_usecase.dart';
 import 'package:flowhub/domain/usecases/send_cancel_command_usecase.dart';
 import 'package:flowhub/domain/usecases/send_cleaning_command_usecase.dart';
 import 'package:flowhub/domain/usecases/send_make_command_usecase.dart';
@@ -88,6 +98,7 @@ import 'flowhub_state.dart';
 part 'flowhub_cubit_barcode.dart';
 part 'flowhub_cubit_manufacturing.dart';
 part 'flowhub_cubit_printer.dart';
+part 'flowhub_cubit_pos_order.dart';
 
 // Dummy orderNo shared by every queue item startConsecutiveShotTest() adds —
 // never matches a real Order, so _updateSubItemByIndex silently no-ops for
@@ -163,9 +174,10 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   // authoritative (a follower just mirrors the leader's next broadcast on
   // restart, see _initAsFollower).
   final RestartAppUseCase _restartApp;
-  final SaveLiveOrdersSnapshotUseCase _saveLiveOrdersSnapshot;
-  final LoadLiveOrdersSnapshotUseCase _loadLiveOrdersSnapshot;
-  final ClearLiveOrdersSnapshotUseCase _clearLiveOrdersSnapshot;
+  // Replaced by [_orderStore] (the SQLite order table).
+  // final SaveLiveOrdersSnapshotUseCase _saveLiveOrdersSnapshot;
+  // final LoadLiveOrdersSnapshotUseCase _loadLiveOrdersSnapshot;
+  // final ClearLiveOrdersSnapshotUseCase _clearLiveOrdersSnapshot;
 
   // FlowUpdater link (see FlowUpdaterService): the device record is only
   // logged for now (no UI yet), and the leader answers update.imminent
@@ -173,6 +185,38 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   final DeviceRepository _deviceRepository;
   final SetUpdateBusyCheckUseCase _setUpdateBusyCheck;
   StreamSubscription<void>? _deviceInfoChangedSubscription;
+
+  // Flow Cloud (leader only): the session starts once FlowUpdater reports a
+  // registered device.
+  final CloudRepository _cloud;
+
+  // The local order table (leader only): keeps the live orders across a
+  // restart and syncs every order change to Flow Manager.
+  final OrderStoreRepository _orderStore;
+
+  /// Order versions Flow Manager rejected for good (leader only).
+  Stream<OrderSyncRejection> get orderSyncRejections => _orderStore.rejections;
+
+  // POS (Smaregi) orders from Flow Cloud (leader only) — see
+  // flowhub_cubit_pos_order.dart. Handled one at a time through
+  // [_posOrderQueue]; cancel alerts for staff go out on [posCancelAlerts].
+  final PosOrderRepository _posOrders;
+  final DecidePosOrderUseCase _decidePosOrder;
+  StreamSubscription<PosOrderMessage>? _posOrderSubscription;
+  Future<void> _posOrderQueue = Future<void>.value();
+  final StreamController<String> _posCancelAlertController =
+      StreamController<String>.broadcast();
+
+  /// "Cancelled at POS" alerts for orders that were already brewing or done.
+  Stream<String> get posCancelAlerts => _posCancelAlertController.stream;
+
+  // Live orders are saved shortly after every change (leader only), so they
+  // survive a crash or restart — not just a manual Reboot. Nothing is saved
+  // until the previous run's orders are restored, so an early empty state
+  // can't overwrite them.
+  static const _persistOrdersDelay = Duration(seconds: 1);
+  Timer? _persistOrdersTimer;
+  bool _liveOrdersRestored = false;
 
   // Leader/follower sync (see FlowHubIdentity) — leader broadcasts full
   // state on every change and executes whatever followers ask for; a
@@ -210,8 +254,11 @@ class FlowHubCubit extends Cubit<FlowHubState> {
 
   StreamSubscription<bool>? _connectionSubscription;
   StreamSubscription<String>? _barcodeScanSubscription;
-  StreamSubscription<String>? _qrCompleteSubscription;
-  StreamSubscription<({String orderNo, String menuName})>?
+  // StreamSubscription<String>? _qrCompleteSubscription;
+  // StreamSubscription<({String orderNo, String menuName})>?
+  // _pickupCompleteSubscription;
+  StreamSubscription<({String raw, String source})>? _qrCompleteSubscription;
+  StreamSubscription<({String orderNo, String menuName, String source})>?
   _pickupCompleteSubscription;
   StreamSubscription<Order>? _kioskOrderSubscription;
   StreamSubscription<ExtractionProgress>? _machineProgressSubscription;
@@ -351,11 +398,15 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     required DisposeMachineUseCase disposeMachine,
     required DisposePrinterUseCase disposePrinter,
     required RestartAppUseCase restartApp,
-    required SaveLiveOrdersSnapshotUseCase saveLiveOrdersSnapshot,
-    required LoadLiveOrdersSnapshotUseCase loadLiveOrdersSnapshot,
-    required ClearLiveOrdersSnapshotUseCase clearLiveOrdersSnapshot,
+    // required SaveLiveOrdersSnapshotUseCase saveLiveOrdersSnapshot,
+    // required LoadLiveOrdersSnapshotUseCase loadLiveOrdersSnapshot,
+    // required ClearLiveOrdersSnapshotUseCase clearLiveOrdersSnapshot,
     required DeviceRepository deviceRepository,
     required SetUpdateBusyCheckUseCase setUpdateBusyCheck,
+    required CloudRepository cloud,
+    required OrderStoreRepository orderStore,
+    required PosOrderRepository posOrders,
+    required DecidePosOrderUseCase decidePosOrder,
     required ObserveLeaderUpdateUseCase observeLeaderUpdate,
     required ObserveFollowerSyncRequestUseCase observeFollowerSyncRequest,
     required PublishLeaderUpdateUseCase publishLeaderUpdate,
@@ -416,11 +467,15 @@ class FlowHubCubit extends Cubit<FlowHubState> {
        _disposeMachine = disposeMachine,
        _disposePrinter = disposePrinter,
        _restartApp = restartApp,
-       _saveLiveOrdersSnapshot = saveLiveOrdersSnapshot,
-       _loadLiveOrdersSnapshot = loadLiveOrdersSnapshot,
-       _clearLiveOrdersSnapshot = clearLiveOrdersSnapshot,
+       // _saveLiveOrdersSnapshot = saveLiveOrdersSnapshot,
+       // _loadLiveOrdersSnapshot = loadLiveOrdersSnapshot,
+       // _clearLiveOrdersSnapshot = clearLiveOrdersSnapshot,
        _deviceRepository = deviceRepository,
        _setUpdateBusyCheck = setUpdateBusyCheck,
+       _cloud = cloud,
+       _orderStore = orderStore,
+       _posOrders = posOrders,
+       _decidePosOrder = decidePosOrder,
        _observeLeaderUpdate = observeLeaderUpdate,
        _observeFollowerSyncRequest = observeFollowerSyncRequest,
        _publishLeaderUpdate = publishLeaderUpdate,
@@ -503,7 +558,11 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// 6. Observe calibration status → [_handleCalibrationStatus]
   /// 7. Observe follower action requests → [_handleFollowerSyncRequest]
   void _initAsLeader() {
-    unawaited(_restoreLiveOrdersSnapshot());
+    final Future<void> restore = _restoreLiveOrdersSnapshot();
+    unawaited(restore);
+    // POS orders wait for the restore, so the duplicate check sees the
+    // orders saved before the restart.
+    _posOrderQueue = restore;
     _scheduleDailyRollover();
     // Both guidance lights power on to idle (solid black) right away, rather
     // than leaving them at whatever real power state they happened to be in
@@ -526,6 +585,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       _handlePickupComplete,
     );
     _kioskOrderSubscription = _observeKioskOrder().listen(_handleKioskOrder);
+    _posOrderSubscription = _posOrders.messages.listen(this._handlePosOrder);
     _machineProgressSubscription = _observeMachineProgress().listen(
       this._handleMachineProgress,
     );
@@ -578,17 +638,47 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     );
   }
 
-  /// Reads the device record from FlowUpdater and logs it. No UI yet: the
-  /// connection check is done through logcat (tag `FlowHub`).
+  /// Reads the device record from FlowUpdater and logs it.
+  /// 1. Leader only: starts (or restarts) the Flow Cloud session as the
+  ///    store and device in the record — see [_startCloud].
   Future<void> _loadDeviceInfo() async {
+    final Device device;
     try {
-      final device = await _deviceRepository.getDeviceInfo();
-      if (isClosed) return;
-      Log.i('FlowHub', 'Device info loaded: $device');
+      device = await _deviceRepository.getDeviceInfo();
     } catch (e) {
       Log.w('FlowHub', 'getDeviceInfo failed: $e');
+      return;
+    }
+    if (isClosed) return;
+    Log.i('FlowHub', 'Device info loaded: $device');
+    if (FlowHubIdentity.role == FlowHubRole.leader) {
+      unawaited(_startCloud(device));
     }
   }
+
+  /// Connects to Flow Cloud as [device]'s store and hub. Logs and waits for
+  /// the next `device.changed` when the device is not registered yet. Order
+  /// sync starts with the session and resends whatever is still pending.
+  Future<void> _startCloud(Device device) async {
+    try {
+      final CloudIdentity? identity = await _cloud.start(device);
+      Log.i(
+        'FlowHub',
+        identity == null
+            ? 'Cloud session waits for device registration'
+            : 'Cloud session started as $identity',
+      );
+    } catch (e) {
+      Log.w('FlowHub', 'Cloud session failed: $e');
+    }
+  }
+
+  /// Saves [orders] as the live orders in the local order table, which also
+  /// syncs the changed ones to Flow Manager. A failure is only logged: the
+  /// next change saves again.
+  Future<void> _saveOrders(List<Order> orders) => _orderStore
+      .save(orders)
+      .catchError((Object e) => Log.w('FlowHub', 'Order save failed: $e'));
 
   /// FlowUpdater's update.imminent check (leader only):
   /// 1. BUSY while any order is not DONE (NEW / BREW / CALL), or while the
@@ -608,7 +698,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       return true;
     }
     if (state.orders.isNotEmpty) {
-      await _saveLiveOrdersSnapshot(state.orders);
+      // await _saveLiveOrdersSnapshot(state.orders);
+      await _saveOrders(state.orders);
     }
     Log.i(
       'FlowHub',
@@ -623,15 +714,26 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// A normal cold boot (not preceded by a manual Reboot) simply finds
   /// nothing to restore — [LoadLiveOrdersSnapshotUseCase] returns an empty
   /// list, so [state] is left at its already-empty initial value.
+  ///
+  /// The snapshot is no longer cleared after loading: live orders are now
+  /// saved after every change (see [_persistLiveOrders]), so the file always
+  /// holds the current orders. Only the daily rollover clears it.
   Future<void> _restoreLiveOrdersSnapshot() async {
-    final orders = (await _loadLiveOrdersSnapshot(null)).fold(
-      (_) => const <Order>[],
-      (r) => r,
-    );
+    // final orders = (await _loadLiveOrdersSnapshot(null)).fold(
+    //   (_) => const <Order>[],
+    //   (r) => r,
+    // );
+    final List<Order> orders = await _orderStore.loadLive().catchError((
+      Object e,
+    ) {
+      Log.e('FlowHub', 'Order restore failed: $e');
+      return const <Order>[];
+    });
+    _liveOrdersRestored = true;
     if (orders.isNotEmpty) {
       emit(state.copyWith(orders: orders));
     }
-    await _clearLiveOrdersSnapshot(null);
+    // await _clearLiveOrdersSnapshot(null);
   }
 
   /// Schedules a one-shot [rebootClearingOrders] for the next local
@@ -657,7 +759,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// don't disappear just because the printer glitched.
   Future<void> rebootPreservingOrders() async {
     if (FlowHubIdentity.role == FlowHubRole.leader) {
-      await _saveLiveOrdersSnapshot(state.orders);
+      // await _saveLiveOrdersSnapshot(state.orders);
+      await _saveOrders(state.orders);
     }
     await _restartApp(null);
   }
@@ -668,7 +771,12 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// preserves orders) doesn't accumulate forever across the exhibition.
   Future<void> rebootClearingOrders() async {
     if (FlowHubIdentity.role == FlowHubRole.leader) {
-      await _clearLiveOrdersSnapshot(null);
+      // Stop the pending save first, or it could write the orders back
+      // right after they were cleared.
+      _persistOrdersTimer?.cancel();
+      _liveOrdersRestored = false;
+      // await _clearLiveOrdersSnapshot(null);
+      await _orderStore.clearLive();
     }
     await _restartApp(null);
   }
@@ -942,10 +1050,34 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// a single choke point so no mutating method needs to remember to sync.
   @override
   void emit(FlowHubState newState) {
+    final List<Order> previousOrders = state.orders;
     super.emit(newState);
     if (FlowHubIdentity.role == FlowHubRole.leader) {
       _scheduleLeaderBroadcast();
+      if (!identical(previousOrders, newState.orders)) {
+        _schedulePersistLiveOrders();
+      }
     }
+  }
+
+  /// Saves at most once per [_persistOrdersDelay]: the first order change
+  /// starts the timer, later ones ride along. (A debounce never fired while
+  /// the gauge tick changed orders twice a second, so nothing was saved or
+  /// synced while a drink was brewing.)
+  void _schedulePersistLiveOrders() {
+    if (!_liveOrdersRestored) return;
+    // _persistOrdersTimer?.cancel();
+    if (_persistOrdersTimer?.isActive ?? false) return;
+    _persistOrdersTimer = Timer(_persistOrdersDelay, _persistLiveOrders);
+  }
+
+  /// Saves the live orders to the local order table, so they survive a
+  /// crash or restart; changed orders get a new version and are synced.
+  void _persistLiveOrders() {
+    if (isClosed || !_liveOrdersRestored) return;
+    final List<Order> orders = state.orders;
+    // unawaited(_saveLiveOrdersSnapshot(orders));
+    unawaited(_saveOrders(orders));
   }
 
   /// Throttle-with-trailing-edge: publishes immediately if the last
@@ -1006,11 +1138,16 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     return item.copyWith(menuName: info.menuNameEN);
   }
 
-  /// Marks the order picked-up (moves it to DONE) when pickup is confirmed.
-  void _handlePickupComplete(({String orderNo, String menuName}) event) {
+  /// Marks the order picked-up (moves it to DONE) when pickup is confirmed;
+  /// the pickup table that sent it is the order's pickedUpBy.
+  // void _handlePickupComplete(({String orderNo, String menuName}) event) {
+  void _handlePickupComplete(
+    ({String orderNo, String menuName, String source}) event,
+  ) {
     final updatedOrders = state.orders.map((o) {
       if (o.orderNo != event.orderNo) return o;
-      return _restampIfTabChanged(o, _markPickedUp(o));
+      // return _restampIfTabChanged(o, _markPickedUp(o));
+      return _restampIfTabChanged(o, _markPickedUp(o, by: event.source));
     }).toList();
     emit(state.copyWith(orders: updatedOrders));
     Log.d('FlowHub', 'Pickup complete — order ${event.orderNo} moved to DONE');
@@ -1086,6 +1223,9 @@ class FlowHubCubit extends Cubit<FlowHubState> {
             productionType == ProductionType.combo;
         return s.copyWith(
           isExtracting: true,
+          // Brewing starts when the label is detached (order sync).
+          brewStartedAt: s.brewStartedAt ?? DateTime.now(),
+          brewStartedBy: s.brewStartedBy ?? FlowHubIdentity.deviceId,
           currentStage: 'Label attached — awaiting scan',
           progress: startsNudofPhase ? 0.0 : s.progress,
           phaseStartedAt: startsNudofPhase ? DateTime.now() : s.phaseStartedAt,
@@ -1341,8 +1481,11 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     };
   }
 
-  /// Marks every sub-item of [order] as picked up.
-  Order _markPickedUp(Order order) => order.copyWith(
+  /// Marks every sub-item of [order] as picked up; [by] (the device that
+  /// recorded it) is kept as the order's pickedUpBy unless one is set.
+  // Order _markPickedUp(Order order) => order.copyWith(
+  Order _markPickedUp(Order order, {required String by}) => order.copyWith(
+    pickedUpBy: order.pickedUpBy ?? (by.isEmpty ? null : by),
     items: order.items
         .map(
           (i) => i.copyWith(
@@ -1400,6 +1543,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       progress: 1.0,
       currentStage: 'Complete',
       phaseStartedAt: null,
+      brewCompletedAt: item.brewCompletedAt ?? DateTime.now(),
+      brewCompletedBy: item.brewCompletedBy ?? FlowHubIdentity.deviceId,
     ),
     OrderTab.done => item.copyWith(
       status: OrderStatus.pickedUp,
@@ -1428,6 +1573,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       isError: false,
       progress: 0.0,
       currentStage: 'Extracting',
+      brewStartedAt: item.brewStartedAt ?? DateTime.now(),
+      brewStartedBy: item.brewStartedBy ?? FlowHubIdentity.deviceId,
       phaseStartedAt: startsNudofPhase ? DateTime.now() : null,
       phaseStartProgress: startsNudofPhase ? 0.0 : item.phaseStartProgress,
       phaseTargetProgress: startsNudofPhase
@@ -1750,6 +1897,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
               status: OrderStatus.ready,
               progress: 1.0,
               currentStage: 'Complete',
+              brewCompletedAt: s.brewCompletedAt ?? DateTime.now(),
+              brewCompletedBy: s.brewCompletedBy ?? FlowHubIdentity.deviceId,
             ),
           );
         }
@@ -1852,7 +2001,11 @@ class FlowHubCubit extends Cubit<FlowHubState> {
         }
         final updatedOrders = state.orders.map((o) {
           if (o.orderNo != order.orderNo) return o;
-          return _restampIfTabChanged(o, _markPickedUp(o));
+          // return _restampIfTabChanged(o, _markPickedUp(o));
+          return _restampIfTabChanged(
+            o,
+            _markPickedUp(o, by: FlowHubIdentity.deviceId),
+          );
         }).toList();
         emit(state.copyWith(orders: updatedOrders, errorMessage: null));
         return true;
@@ -1874,7 +2027,11 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// Real Caye pkey + Nudof dispenser string for [item]'s recipe — see
   /// GetRecipeDispenserUseCase; always succeeds (falls back to the sheet's
   /// own safe no-op values), so the Left branch here never actually triggers.
-  RecipeDispenser _recipeDispenserFor(SubItem item) => _getRecipeDispenser((
+  /// A manual item (POS `manual`, or an UNMAPPED SKU) gets no recipe: its
+  /// label QR carries nothing for the dispenser (`N:0`) or Caye (pkey 0).
+  RecipeDispenser _recipeDispenserFor(SubItem item) => item.manual
+      ? (cayePkey: '0', dispenserData: 'N:0')
+      : _getRecipeDispenser((
     skuNo: item.skuNo,
     temp: item.temp,
     selectedOptions: item.selectedOptions,
@@ -1938,6 +2095,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     await _qrCompleteSubscription?.cancel();
     await _pickupCompleteSubscription?.cancel();
     await _kioskOrderSubscription?.cancel();
+    await _posOrderSubscription?.cancel();
+    await _posCancelAlertController.close();
     await _machineProgressSubscription?.cancel();
     await _printerStatusSubscription?.cancel();
     await _printerConnectionSubscription?.cancel();
@@ -1955,6 +2114,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     _gaugeTickTimer?.cancel();
     _pendingBroadcastTimer?.cancel();
     _dailyRolloverTimer?.cancel();
+    _persistOrdersTimer?.cancel();
     _disposeMachine(null);
     _disposePrinter(null);
     _disconnectOrderSocket();
