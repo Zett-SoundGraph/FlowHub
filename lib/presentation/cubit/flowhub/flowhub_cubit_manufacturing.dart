@@ -322,7 +322,8 @@ extension _FlowHubCubitManufacturingExtension on FlowHubCubit {
 
   /// Publishes a 0x30 Fault Report to `beta/flowhub/caye/fault` — each entry
   /// pre-formatted via [CayeFaultCode.describeEntry] so a subscriber never
-  /// needs its own copy of the E/S/W lookup table. No-op if `errors` is
+  /// needs its own copy of the E/S/W lookup table, and sent as its own
+  /// message by [_publishCayeFaultEntry]. No-op if `errors` is
   /// missing/empty/malformed.
   void _publishCayeFaultReport(Map<String, dynamic> data) {
     final errorsRaw = data['errors'];
@@ -337,11 +338,37 @@ extension _FlowHubCubitManufacturingExtension on FlowHubCubit {
       );
     }).toList();
     if (entries.isEmpty) return;
-    final version = _nextLeaderUpdateVersion();
+    // One message for the whole report: a triggered and a cleared code in
+    // the same report went out together.
+    // final version = _nextLeaderUpdateVersion();
+    // unawaited(_publishCayeFault(CayeFaultMessage(
+    //   eventId: '${NetworkConstants.mqttDeviceId}-caye-fault-$version',
+    //   version: version,
+    //   errors: entries,
+    // )));
+    for (final CayeFaultEntry entry in entries) {
+      _publishCayeFaultEntry(entry);
+    }
+  }
+
+  /// Publishes one fault code's change as its own message, so every
+  /// triggered (status 0) and cleared (status 1) event is one record —
+  /// Flow Cloud reads these from the MQTT log for error detection
+  /// (`{"errors": [{"code": "S047", "status": 1}]}`).
+  /// 1. Logs it: a warning when triggered, info when cleared.
+  /// 2. Publishes `beta/flowhub/caye/fault` with this one entry.
+  void _publishCayeFaultEntry(CayeFaultEntry entry) {
+    final bool cleared = entry.status == 1;
+    if (cleared) {
+      Log.i('FlowHub', 'Caye fault cleared: ${entry.summary}');
+    } else {
+      Log.w('FlowHub', 'Caye fault triggered: ${entry.summary}');
+    }
+    final int version = _nextLeaderUpdateVersion();
     unawaited(_publishCayeFault(CayeFaultMessage(
       eventId: '${NetworkConstants.mqttDeviceId}-caye-fault-$version',
       version: version,
-      errors: entries,
+      errors: <CayeFaultEntry>[entry],
     )));
   }
 
