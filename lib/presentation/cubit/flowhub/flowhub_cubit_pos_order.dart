@@ -70,15 +70,40 @@ extension _FlowHubCubitPosOrderExtension on FlowHubCubit {
   }
 
   /// Cancels [order], then answers CANCELLED with the stage it was in.
-  /// 1. Sets cancelledAt / cancelledBy from the message (now when absent).
-  /// 2. Drops its labels not printed yet and its cups still waiting in the
-  ///    Caye queue (the cup being sent now, at the head, is left alone).
-  /// 3. Saves; a cup already brewing or done raises the "cancelled at POS"
-  ///    alert for staff.
+  /// 1. Cancels it as the POS message says (see [_applyCancel]).
+  /// 2. A cup already brewing or done raises the "cancelled at POS" alert
+  ///    for staff.
   Future<PosOrderAck> _cancelPosOrder(
     Order order,
     PosOrderMessage message,
   ) async {
+    final String stage = await _applyCancel(
+      order,
+      at: message.cancelledAt,
+      by: message.cancelledBy,
+    );
+    Log.i('FlowHub', 'POS order ${order.orderNo} cancelled at stage $stage');
+    if (stage != 'NEW') {
+      _posCancelAlertController.add(
+        'Order ${order.displayName} was cancelled at the POS '
+        '($stage) — check the cups already made.',
+      );
+    }
+    return PosOrderAck(
+      status: PosOrderAckStatus.cancelled,
+      orderedAt: order.receivedAt,
+      stage: stage,
+    );
+  }
+
+  /// Marks [order] cancelled and returns the stage it was in
+  /// (NEW / BREWING / CALLED / DONE). Shared by POS and FlowHub cancels.
+  /// 1. Sets cancelledAt ([at], now when absent) / cancelledBy ([by]).
+  /// 2. Drops its labels not printed yet and its cups still waiting in the
+  ///    Caye queue (the cup being sent now, at the head, is left alone).
+  /// 3. Saves (which also syncs it to Flow Manager).
+  /// 4. Tells the pickup table, which drops the order and its grid.
+  Future<String> _applyCancel(Order order, {DateTime? at, String? by}) async {
     final String stage = switch (order.currentTab) {
       OrderTab.newOrder => 'NEW',
       OrderTab.brew => 'BREWING',
@@ -86,8 +111,8 @@ extension _FlowHubCubitPosOrderExtension on FlowHubCubit {
       OrderTab.done => 'DONE',
     };
     final Order cancelled = order.copyWith(
-      cancelledAt: message.cancelledAt ?? DateTime.now(),
-      cancelledBy: message.cancelledBy,
+      cancelledAt: at ?? DateTime.now(),
+      cancelledBy: by,
     );
     _pendingPrintJobs.removeWhere(
       (ManufacturingQueueItem job) => job.orderNo == order.orderNo,
@@ -104,18 +129,8 @@ extension _FlowHubCubitPosOrderExtension on FlowHubCubit {
       manufacturingQueueLength: _manufacturingQueue.length,
     ));
     await _persistLiveOrdersNow();
-    Log.i('FlowHub', 'POS order ${order.orderNo} cancelled at stage $stage');
-    if (stage != 'NEW') {
-      _posCancelAlertController.add(
-        'Order ${cancelled.displayName} was cancelled at the POS '
-        '($stage) — check the cups already made.',
-      );
-    }
-    return PosOrderAck(
-      status: PosOrderAckStatus.cancelled,
-      orderedAt: order.receivedAt,
-      stage: stage,
-    );
+    unawaited(_notifyOrderCancelled(order.orderNo));
+    return stage;
   }
 
   /// No such order yet: the CANCEL overtook its NEW. Stores a tombstone so

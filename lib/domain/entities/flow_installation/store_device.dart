@@ -52,7 +52,10 @@ class StoreDevice {
   /// The device's latest update request, if any.
   final DeviceUpdateInfo? update;
 
-  bool get isOnline => deviceStatus == 'ONLINE';
+  /// Reachable: any status but OFFLINE (e.g. SERVING_ORDER while an update
+  /// waits for the orders to finish). An empty status counts as offline.
+  // bool get isOnline => deviceStatus == 'ONLINE';
+  bool get isOnline => deviceStatus.isNotEmpty && deviceStatus != 'OFFLINE';
 }
 
 /// The latest update request of a device (`update` of a device/state row).

@@ -87,8 +87,9 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
 
   /// 1. No-op when the broker is not configured, or already connected as
   ///    [identity].
-  /// 2. Drops the old client when the identity changed, and announces the
-  ///    new one on [identityStream] (topic owners re-subscribe from it).
+  /// 2. Drops the old client (also under the same identity, so two clients
+  ///    never share one client ID), and announces a changed identity on
+  ///    [identityStream] (topic owners re-subscribe from it).
   /// 3. Connects with a persistent session (no clean start) and auto
   ///    reconnect; a failed first attempt retries every [_retryInterval].
   /// 4. Subscribes every registered topic and starts routing messages.
@@ -105,12 +106,18 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
     }
     if (_clientId == clientId && isConnected) return;
     _retryTimer?.cancel();
-    if (_clientId != clientId) {
-      await _updates?.cancel();
-      _updates = null;
-      _client?.disconnect();
-      _client = null;
-    }
+    // if (_clientId != clientId) {
+    //   await _updates?.cancel();
+    //   _updates = null;
+    //   _client?.disconnect();
+    //   _client = null;
+    // }
+    // Always drop the old client: one left auto-reconnecting under the same
+    // client ID kicks the new one off the broker, and back, without end.
+    await _updates?.cancel();
+    _updates = null;
+    _client?.disconnect();
+    _client = null;
     _clientId = clientId;
 
     final MqttServerClient client = MqttServerClient(
@@ -123,21 +130,28 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
     client.autoReconnect = true;
     client.resubscribeOnAutoReconnect = false;
     client.logging(on: false);
+    // A dropped client's late callbacks must not report the current one's
+    // connection.
+    bool isCurrent() => identical(_client, client);
     client.onConnected = () {
+      if (!isCurrent()) return;
       Log.i(_tag, 'Connected (${CloudConstants.mqttHost}) as $clientId');
       _connectionController.add(true);
     };
     client.onDisconnected = () {
+      if (!isCurrent()) return;
       Log.w(_tag, 'Disconnected');
       _connectionController.add(false);
     };
     // Auto-reconnect does not call onDisconnected, so the connection is
     // reported lost here (order sync counts the downtime from this).
     client.onAutoReconnect = () {
+      if (!isCurrent()) return;
       Log.w(_tag, 'Connection lost — auto-reconnecting');
       _connectionController.add(false);
     };
     client.onAutoReconnected = () {
+      if (!isCurrent()) return;
       Log.i(_tag, 'Auto-reconnected');
       _subscribeAll(client);
       _connectionController.add(true);

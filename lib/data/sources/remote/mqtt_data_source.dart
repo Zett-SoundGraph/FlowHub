@@ -8,6 +8,7 @@ import 'package:flowhub/core/constants/local_subnet_resolver.dart';
 import 'package:flowhub/core/constants/network.dart';
 import 'package:flowhub/core/utils/log.dart';
 import 'package:flowhub/core/utils/mqtt_order_audit_logger.dart';
+import 'package:flowhub/data/mappers/sync_payload_mapper.dart';
 import 'package:flowhub/data/models/order/kiosk_order_raw.dart';
 import 'package:flowhub/domain/entities/index.dart';
 import 'package:flowhub/domain/enums/index.dart';
@@ -33,6 +34,8 @@ abstract interface class IMqttDataSource {
   Stream<Order> get kioskOrderStream;
   /// Follower-side: the leader's full-state broadcast.
   Stream<LeaderUpdateMessage> get leaderUpdateStream;
+  /// Follower-side: DONE orders from the leader (beta/flowhub/leader/done).
+  Stream<DoneOrdersMessage> get doneOrdersStream;
   /// Leader-side: an action request from any follower.
   Stream<FollowerSyncRequest> get followerSyncRequestStream;
   /// Leader-side: VALIDATION_MODE / CALIB_EXIT from the pickup table
@@ -60,6 +63,10 @@ abstract interface class IMqttDataSource {
   /// Leader-only: tells the pickup table a drink is ready for pickup
   /// (beta/flowhub/pickuptable, type=ORDER_READY).
   Future<void> publishOrderReady(Order order, SubItem subItem);
+  /// Leader-only: tells the pickup table [orderNo] was cancelled
+  /// (beta/flowhub/pickuptable, type=ORDER_CANCELLED), so it drops the
+  /// order and any grid it laid out for it.
+  Future<void> publishOrderCancelled(String orderNo);
   /// Leader-only: tells the pickup table to switch its guide/placed/thank-
   /// you rendering to this theme (beta/flowhub/pickuptable,
   /// type=SET_PICKUP_TABLE_THEME) — see FlowHub's Pickup Table Theme
@@ -95,6 +102,14 @@ abstract interface class IMqttDataSource {
   Future<void> publishClearFillGridTest();
   /// Leader-only: broadcasts the current full state to all followers.
   Future<void> publishLeaderUpdate(LeaderUpdateMessage message);
+  /// Leader-only: sends DONE [orders] to followers on
+  /// beta/flowhub/leader/done, split into parts that fit the broker limit.
+  /// [mode] is DoneOrdersMessage.append or .resync. Not retained.
+  Future<void> publishDoneOrders({
+    required String mode,
+    required String batchId,
+    required List<Order> orders,
+  });
   /// Follower-only: asks the leader to perform an action.
   Future<void> publishFollowerSync(FollowerSyncRequest request);
   /// Leader-only: broadcasts the lightweight order summary display boards need.
@@ -175,6 +190,8 @@ class MqttDataSource implements IMqttDataSource {
   static const _topicHeartbeatPrefix = 'beta/system/heartbeat/';
   static const _topicHeartbeatWildcard = '$_topicHeartbeatPrefix+';
   static const _topicLeaderUpdate = 'beta/flowhub/leader/update';
+  // DONE orders, apart from leader/update (see DoneOrdersMessage).
+  static const _topicLeaderDone = 'beta/flowhub/leader/done';
   // Deliberately separate from _topicLeaderUpdate — see the doc comment on
   // BoardUpdateMessage for why boards get their own topic/payload shape
   // instead of sharing the follower-sync one.
@@ -342,6 +359,10 @@ class MqttDataSource implements IMqttDataSource {
 
   @override
   Stream<LeaderUpdateMessage> get leaderUpdateStream => _leaderUpdateController.stream;
+  final StreamController<DoneOrdersMessage> _doneOrdersController =
+      StreamController<DoneOrdersMessage>.broadcast();
+  @override
+  Stream<DoneOrdersMessage> get doneOrdersStream => _doneOrdersController.stream;
 
   @override
   Stream<FollowerSyncRequest> get followerSyncRequestStream =>
@@ -485,6 +506,7 @@ class MqttDataSource implements IMqttDataSource {
       client.subscribe(_topicFollowerUpdateWildcard, MqttQos.atLeastOnce);
     } else {
       client.subscribe(_topicLeaderUpdate, MqttQos.atLeastOnce);
+      client.subscribe(_topicLeaderDone, MqttQos.atLeastOnce);
     }
     client.updates!.listen(_handleMessage);
 
@@ -688,6 +710,17 @@ class MqttDataSource implements IMqttDataSource {
           continue;
         }
 
+        if (event.topic == _topicLeaderDone) {
+          final DoneOrdersMessage done = DoneOrdersMessage.fromJson(json);
+          Log.d(
+            _tag,
+            '$_topicLeaderDone received: ${done.mode} ${done.part}/${done.parts} '
+            '(${done.orders.length} orders)',
+          );
+          _doneOrdersController.add(done);
+          continue;
+        }
+
         if (event.topic.startsWith(_topicFollowerUpdatePrefix) &&
             event.topic.endsWith(_topicFollowerUpdateSuffix)) {
           final request = FollowerSyncRequest.fromJson(json);
@@ -834,6 +867,33 @@ class MqttDataSource implements IMqttDataSource {
     ));
   }
 
+  /// Leader-only: see the interface doc comment.
+  @override
+  Future<void> publishOrderCancelled(String orderNo) async {
+    final client = _client;
+    if (client == null ||
+        client.connectionStatus?.state != MqttConnectionState.connected) {
+      Log.w(_tag, 'publishOrderCancelled skipped — not connected');
+      return;
+    }
+    final payload = jsonEncode({
+      'type': 'ORDER_CANCELLED',
+      'orderNo': orderNo,
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+    final builder = MqttClientPayloadBuilder();
+    builder.addUTF8String(payload);
+    client.publishMessage(
+        _topicPickuptableCommand, MqttQos.atLeastOnce, builder.payload!);
+    Log.d(_tag, 'ORDER_CANCELLED published: $orderNo');
+    unawaited(MqttOrderAuditLogger.log(
+      topic: _topicPickuptableCommand,
+      direction: 'out',
+      orderNo: orderNo,
+      payload: jsonDecode(payload),
+    ));
+  }
+
   /// Leader-only: see the interface doc comment. Not retained — same
   /// reasoning as [publishStartCalibration]/[publishOrderReady] above,
   /// which share this exact topic.
@@ -951,7 +1011,25 @@ class MqttDataSource implements IMqttDataSource {
       Log.w(_tag, 'publishLeaderUpdate skipped — not connected');
       return;
     }
-    final payload = jsonEncode(message.toJson());
+    // Sized to fit the broker's message limit (see SyncPayloadMapper):
+    // every unfinished order, oldest DONE orders left out first.
+    // final payload = jsonEncode(message.toJson());
+    final String? payload = SyncPayloadMapper.leaderUpdatePayload(
+      message,
+      onTrimmed: (int left, int total) => Log.d(
+        _tag,
+        'leader/update: $left of $total DONE orders left out to fit the broker limit',
+      ),
+    );
+    if (payload == null) {
+      Log.e(
+        _tag,
+        'leader/update NOT sent: the ${message.orders.where((Order o) => !o.isFinished).length} '
+        'unfinished orders alone exceed ${SyncPayloadMapper.maxPayloadBytes} bytes '
+        '(broker limit) — followers keep the last state',
+      );
+      return;
+    }
     final builder = MqttClientPayloadBuilder();
     // addUTF8String — see the comment in _publishHeartbeat. This payload
     // always contains non-ASCII bytes (e.g. the "⏳ Pending..." log seeded
@@ -979,6 +1057,39 @@ class MqttDataSource implements IMqttDataSource {
     ));
   }
 
+  /// Leader-only: see the interface doc comment.
+  @override
+  Future<void> publishDoneOrders({
+    required String mode,
+    required String batchId,
+    required List<Order> orders,
+  }) async {
+    final client = _client;
+    if (client == null ||
+        client.connectionStatus?.state != MqttConnectionState.connected) {
+      Log.w(_tag, 'publishDoneOrders skipped — not connected');
+      return;
+    }
+    final List<String> payloads = SyncPayloadMapper.doneOrdersPayloads(
+      mode: mode,
+      batchId: batchId,
+      orders: orders,
+      onTooLarge: (String orderNo) =>
+          Log.e(_tag, '$_topicLeaderDone: order $orderNo too large to send'),
+    );
+    for (final String payload in payloads) {
+      final builder = MqttClientPayloadBuilder();
+      builder.addUTF8String(payload);
+      client.publishMessage(
+          _topicLeaderDone, MqttQos.atLeastOnce, builder.payload!);
+    }
+    Log.d(
+      _tag,
+      'Published $_topicLeaderDone ($mode, ${orders.length} orders in '
+      '${payloads.length} part(s))',
+    );
+  }
+
   /// Leader-only: broadcasts the lightweight order summary for display
   /// boards. Retained so a board that (re)connects late immediately gets the
   /// current state rather than waiting for the next change.
@@ -990,7 +1101,18 @@ class MqttDataSource implements IMqttDataSource {
       Log.w(_tag, 'publishBoardUpdate skipped — not connected');
       return;
     }
-    final payload = jsonEncode(message.toJson());
+    // Not sent when over the broker's message limit (see SyncPayloadMapper):
+    // an oversized packet drops the whole connection.
+    // final payload = jsonEncode(message.toJson());
+    final String? payload = SyncPayloadMapper.boardUpdatePayload(message);
+    if (payload == null) {
+      Log.e(
+        _tag,
+        'board/update NOT sent: ${message.orders.length} orders exceed '
+        '${SyncPayloadMapper.maxPayloadBytes} bytes (broker limit)',
+      );
+      return;
+    }
     final builder = MqttClientPayloadBuilder();
     builder.addUTF8String(payload);
     client.publishMessage(
@@ -1286,6 +1408,7 @@ class MqttDataSource implements IMqttDataSource {
     _fleetHeartbeatController.close();
     _kioskOrderController.close();
     _leaderUpdateController.close();
+    _doneOrdersController.close();
     _followerSyncRequestController.close();
     _nudofSwitchStatusController.close();
     _nudofOnlineController.close();

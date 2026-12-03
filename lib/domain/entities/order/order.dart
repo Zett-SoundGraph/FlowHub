@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:flowhub/domain/entities/sub_item/sub_item.dart';
+import 'package:flowhub/domain/enums/order_status.dart';
 
 part 'order.freezed.dart';
 part 'order.g.dart';
@@ -43,6 +44,13 @@ abstract class Order with _$Order {
 
   /// Whether the order was cancelled at the POS.
   bool get isCancelled => cancelledAt != null;
+
+  /// Whether nothing is left to do for the order: cancelled, or every item
+  /// picked up (the DONE tab).
+  bool get isFinished =>
+      isCancelled ||
+      (items.isNotEmpty &&
+          items.every((SubItem i) => i.status == OrderStatus.pickedUp));
 
   /// POS orders show their customer-facing [displayNo]; kiosk orders, which
   /// have none, show [orderNo].

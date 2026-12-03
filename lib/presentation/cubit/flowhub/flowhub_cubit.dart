@@ -18,6 +18,9 @@ import 'package:flowhub/domain/usecases/check_machine_availability_usecase.dart'
 // import 'package:flowhub/domain/usecases/clear_live_orders_snapshot_usecase.dart';
 import 'package:flowhub/domain/usecases/complete_cooking_usecase.dart';
 import 'package:flowhub/domain/usecases/complete_pickup_usecase.dart';
+import 'package:flowhub/domain/usecases/notify_order_cancelled_usecase.dart';
+import 'package:flowhub/domain/usecases/observe_done_orders_usecase.dart';
+import 'package:flowhub/domain/usecases/publish_done_orders_usecase.dart';
 import 'package:flowhub/domain/usecases/connect_order_socket_usecase.dart';
 import 'package:flowhub/domain/repositories/device_repository.dart';
 import 'package:flowhub/domain/usecases/device/set_update_busy_check_usecase.dart';
@@ -102,6 +105,7 @@ part 'flowhub_cubit_barcode.dart';
 part 'flowhub_cubit_manufacturing.dart';
 part 'flowhub_cubit_printer.dart';
 part 'flowhub_cubit_pos_order.dart';
+part 'flowhub_cubit_done_sync.dart';
 
 // Dummy orderNo shared by every queue item startConsecutiveShotTest() adds —
 // never matches a real Order, so _updateSubItemByIndex silently no-ops for
@@ -114,6 +118,7 @@ const _shotTestOrderNo = '__shot_test__';
 class FlowHubCubit extends Cubit<FlowHubState> {
   final CompleteCookingUseCase _completeCooking;
   final CompletePickupUseCase _completePickup;
+  final NotifyOrderCancelledUseCase _notifyOrderCancelled;
   final ConnectOrderSocketUseCase _connectOrderSocket;
   final DisconnectOrderSocketUseCase _disconnectOrderSocket;
   final ObserveOrderConnectionUseCase _observeOrderConnection;
@@ -233,6 +238,9 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   // follower has none of the subscriptions above at all, and instead just
   // mirrors whatever the leader broadcasts.
   final ObserveLeaderUpdateUseCase _observeLeaderUpdate;
+  // DONE order sync (interim, see flowhub_cubit_done_sync.dart).
+  final ObserveDoneOrdersUseCase _observeDoneOrders;
+  final PublishDoneOrdersUseCase _publishDoneOrders;
   final ObserveFollowerSyncRequestUseCase _observeFollowerSyncRequest;
   final PublishLeaderUpdateUseCase _publishLeaderUpdate;
   final PublishFollowerSyncUseCase _publishFollowerSync;
@@ -310,6 +318,21 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   static const double _nudofDispensingEndDeltaWatts = 1.0;
   StreamSubscription<String>? _calibrationStatusSubscription;
   StreamSubscription<LeaderUpdateMessage>? _leaderUpdateSubscription;
+  // ── DONE order sync (interim, see flowhub_cubit_done_sync.dart) ──
+  StreamSubscription<DoneOrdersMessage>? _doneOrdersSubscription;
+  // Leader: DONE keys already sent to followers.
+  Set<String> _broadcastDoneKeys = <String>{};
+  // Follower: unfinished orders from the last leader/update, its own DONE
+  // list (by DoneSyncKeys.keyOf), and the leader's DONE count/digest.
+  List<Order> _followerActiveOrders = <Order>[];
+  final Map<String, Order> _followerDoneOrders = <String, Order>{};
+  int _leaderDoneCount = 0;
+  String _leaderDoneDigest = '';
+  // Follower: resync parts collected per batch.
+  final Map<String, Map<int, List<Order>>> _doneResyncParts =
+      <String, Map<int, List<Order>>>{};
+  Timer? _doneCheckTimer;
+  DateTime? _lastDoneResyncRequestAt;
   StreamSubscription<FollowerSyncRequest>? _followerSyncRequestSubscription;
 
   int _leaderUpdateVersion = 0;
@@ -366,6 +389,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   FlowHubCubit({
     required CompleteCookingUseCase completeCooking,
     required CompletePickupUseCase completePickup,
+    required NotifyOrderCancelledUseCase notifyOrderCancelled,
     required ConnectOrderSocketUseCase connectOrderSocket,
     required DisconnectOrderSocketUseCase disconnectOrderSocket,
     required ObserveOrderConnectionUseCase observeOrderConnection,
@@ -420,6 +444,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     required PosOrderRepository posOrders,
     required DecidePosOrderUseCase decidePosOrder,
     required ObserveLeaderUpdateUseCase observeLeaderUpdate,
+    required ObserveDoneOrdersUseCase observeDoneOrders,
+    required PublishDoneOrdersUseCase publishDoneOrders,
     required ObserveFollowerSyncRequestUseCase observeFollowerSyncRequest,
     required PublishLeaderUpdateUseCase publishLeaderUpdate,
     required PublishFollowerSyncUseCase publishFollowerSync,
@@ -437,6 +463,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     required PublishWledApiUseCase publishWledApi,
   }) : _completeCooking = completeCooking,
        _completePickup = completePickup,
+       _notifyOrderCancelled = notifyOrderCancelled,
        _connectOrderSocket = connectOrderSocket,
        _disconnectOrderSocket = disconnectOrderSocket,
        _observeOrderConnection = observeOrderConnection,
@@ -491,6 +518,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
        _posOrders = posOrders,
        _decidePosOrder = decidePosOrder,
        _observeLeaderUpdate = observeLeaderUpdate,
+       _observeDoneOrders = observeDoneOrders,
+       _publishDoneOrders = publishDoneOrders,
        _observeFollowerSyncRequest = observeFollowerSyncRequest,
        _publishLeaderUpdate = publishLeaderUpdate,
        _publishFollowerSync = publishFollowerSync,
@@ -634,6 +663,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// entirely a mirror of whatever the leader last broadcast.
   void _initAsFollower() {
     _leaderUpdateSubscription = _observeLeaderUpdate().listen(_handleLeaderUpdate);
+    _doneOrdersSubscription = _observeDoneOrders().listen(_handleDoneOrders);
   }
 
   // ── FlowUpdater ───────────────────────────────────────────────────────────
@@ -803,6 +833,11 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// without every mutating method needing to remember to do it.
   void _broadcastLeaderUpdate() {
     final version = _nextLeaderUpdateVersion();
+    // DONE orders go out once on leader/done; leader/update carries only
+    // the unfinished ones plus the DONE count/digest.
+    final ({int count, String digest}) done = _syncDoneOrders(
+      state.orders.where((Order o) => o.isFinished).toList(),
+    );
     unawaited(
       _publishLeaderUpdate(
         LeaderUpdateMessage(
@@ -814,7 +849,10 @@ class FlowHubCubit extends Cubit<FlowHubState> {
           // "-board-"/"-kiosk-" below.
           eventId: '${NetworkConstants.mqttDeviceId}-follower-update',
           version: version,
-          orders: state.orders,
+          // orders: state.orders,
+          orders: state.orders.where((Order o) => !o.isFinished).toList(),
+          doneCount: done.count,
+          doneDigest: done.digest,
           isCalibrating: state.isCalibrating,
           calibrationHeight: state.calibrationHeight,
           isPrinterConnected: state.isPrinterConnected,
@@ -829,7 +867,15 @@ class FlowHubCubit extends Cubit<FlowHubState> {
         BoardUpdateMessage(
           eventId: '${NetworkConstants.mqttDeviceId}-board-update',
           version: version,
-          orders: state.orders.map(_toBoardOrder).toList(),
+          // Boards never show DONE orders, only react to an order entering
+          // DONE (pickup notice, PB.BB.0008), so only recently finished ones
+          // are sent — the payload must stay under the broker limit.
+          // Cancelled orders are left out: they just leave the board.
+          // orders: state.orders.map(_toBoardOrder).toList(),
+          orders: state.orders
+              .where(_isOnBoard)
+              .map(_toBoardOrder)
+              .toList(),
         ),
       ),
     );
@@ -846,6 +892,20 @@ class FlowHubCubit extends Cubit<FlowHubState> {
         ),
       ),
     );
+  }
+
+  /// How long a finished order stays in `board/update` after entering DONE,
+  /// so every board sees it enter DONE.
+  static const Duration _boardDoneWindow = Duration(minutes: 2);
+
+  /// Whether [order] goes into `board/update`: unfinished, or finished
+  /// (not cancelled) within [_boardDoneWindow].
+  bool _isOnBoard(Order order) {
+    if (order.isCancelled) return false;
+    if (order.currentTab != OrderTab.done) return true;
+    final DateTime? enteredAt = order.stateEnteredAt;
+    return enteredAt != null &&
+        DateTime.now().difference(enteredAt) <= _boardDoneWindow;
   }
 
   /// Reduces a full internal [Order] down to what a display board actually
@@ -947,9 +1007,11 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       'FlowHub',
       'Applied leader update (version=${message.version}, ${message.orders.length} orders)',
     );
+    _applyLeaderOrders(message);
     emit(
       state.copyWith(
-        orders: message.orders,
+        // orders: message.orders,
+        orders: _followerOrders,
         isCalibrating: message.isCalibrating,
         calibrationHeight: message.calibrationHeight,
         isPrinterConnected: message.isPrinterConnected,
@@ -1014,6 +1076,11 @@ class FlowHubCubit extends Cubit<FlowHubState> {
         if (order != null && subItemIndex != null) {
           printSingleLabel(order, subItemIndex);
         }
+      case 'done_resync':
+        _sendDoneResync();
+      case 'cancel_order':
+        final orderNo = params['orderNo']?.toString() ?? '';
+        if (orderNo.isNotEmpty) unawaited(cancelOrder(orderNo));
       case 'cycle_item_status':
         final orderNo = params['orderNo']?.toString() ?? '';
         final subItemIndex = (params['subItemIndex'] as num?)?.toInt();
@@ -1527,6 +1594,23 @@ class FlowHubCubit extends Cubit<FlowHubState> {
         )
         .toList(),
   );
+
+  /// Staff cancel from the FlowHub screen (long press, or swiping a NEW
+  /// order left). Follower: asks the leader. Leader: an order that is not
+  /// live, already cancelled or already DONE is left alone; otherwise it is
+  /// cancelled like a POS cancel (see [_applyCancel]) by "FLOWHUB".
+  Future<void> cancelOrder(String orderNo) async {
+    if (FlowHubIdentity.role == FlowHubRole.follower) {
+      _requestSync('cancel_order', {'orderNo': orderNo});
+      return;
+    }
+    final Order? order = _orderByNo(orderNo);
+    if (order == null || order.isCancelled || order.currentTab == OrderTab.done) {
+      return;
+    }
+    final String stage = await _applyCancel(order, by: 'FLOWHUB');
+    Log.i('FlowHub', 'Order $orderNo cancelled on FlowHub at stage $stage');
+  }
 
   /// Manually moves [orderNo] into [targetTab] (figmaImage/3_orderSlide-*.png
   /// — dragging an order left/right to an adjacent tab). Brew→Call runs the
@@ -2138,6 +2222,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     await _nudofPowerSubscription?.cancel();
     await _calibrationStatusSubscription?.cancel();
     await _leaderUpdateSubscription?.cancel();
+    await _doneOrdersSubscription?.cancel();
+    _doneCheckTimer?.cancel();
     await _followerSyncRequestSubscription?.cancel();
     await _deviceInfoChangedSubscription?.cancel();
     // Back to the default answer (ACK) once this cubit can no longer judge.
