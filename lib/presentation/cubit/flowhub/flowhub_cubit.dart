@@ -25,6 +25,8 @@ import 'package:flowhub/domain/entities/cloud/cloud_identity.dart';
 import 'package:flowhub/domain/repositories/cloud_repository.dart';
 import 'package:flowhub/domain/entities/order_sync/order_sync_rejection.dart';
 import 'package:flowhub/domain/repositories/order_store_repository.dart';
+import 'package:flowhub/domain/entities/flow_log/flow_log_rejection.dart';
+import 'package:flowhub/domain/repositories/flow_log_repository.dart';
 import 'package:flowhub/domain/entities/pos_order/pos_order_ack.dart';
 import 'package:flowhub/domain/entities/pos_order/pos_order_message.dart';
 import 'package:flowhub/domain/exception/base_exception.dart';
@@ -71,6 +73,7 @@ import 'package:flowhub/domain/usecases/publish_board_update_usecase.dart';
 import 'package:flowhub/domain/usecases/publish_caye_cleaning_usecase.dart';
 import 'package:flowhub/domain/usecases/publish_caye_fault_usecase.dart';
 import 'package:flowhub/domain/usecases/publish_caye_rinsing_usecase.dart';
+import 'package:flowhub/domain/usecases/publish_nudof_dispense_usecase.dart';
 import 'package:flowhub/domain/usecases/publish_caye_status_usecase.dart';
 import 'package:flowhub/domain/usecases/publish_follower_sync_usecase.dart';
 import 'package:flowhub/domain/usecases/publish_kiosk_update_usecase.dart';
@@ -197,6 +200,13 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// Order versions Flow Manager rejected for good (leader only).
   Stream<OrderSyncRejection> get orderSyncRejections => _orderStore.rejections;
 
+  // Flow Log (leader only): records the store's MQTT traffic and syncs it
+  // to Flow Manager.
+  final FlowLogRepository _flowLog;
+
+  /// Log batches Flow Manager rejected for good (leader only).
+  Stream<FlowLogRejection> get flowLogRejections => _flowLog.rejections;
+
   // POS (Smaregi) orders from Flow Cloud (leader only) — see
   // flowhub_cubit_pos_order.dart. Handled one at a time through
   // [_posOrderQueue]; cancel alerts for staff go out on [posCancelAlerts].
@@ -235,6 +245,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   final PublishCayeFaultUseCase _publishCayeFault;
   final PublishCayeStatusUseCase _publishCayeStatus;
   final PublishCayeRinsingUseCase _publishCayeRinsing;
+  final PublishNudofDispenseUseCase _publishNudofDispense;
   final PublishCayeCleaningUseCase _publishCayeCleaning;
   // Caye commands a follower might ask for — kept here (not just in
   // CayeManagementCubit) because this cubit is the one instance that's
@@ -405,6 +416,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     required SetUpdateBusyCheckUseCase setUpdateBusyCheck,
     required CloudRepository cloud,
     required OrderStoreRepository orderStore,
+    required FlowLogRepository flowLog,
     required PosOrderRepository posOrders,
     required DecidePosOrderUseCase decidePosOrder,
     required ObserveLeaderUpdateUseCase observeLeaderUpdate,
@@ -416,6 +428,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     required PublishCayeFaultUseCase publishCayeFault,
     required PublishCayeStatusUseCase publishCayeStatus,
     required PublishCayeRinsingUseCase publishCayeRinsing,
+    required PublishNudofDispenseUseCase publishNudofDispense,
     required PublishCayeCleaningUseCase publishCayeCleaning,
     required SendRinsingCommandUseCase sendRinsingCommand,
     required SendCleaningCommandUseCase sendCleaningCommand,
@@ -474,6 +487,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
        _setUpdateBusyCheck = setUpdateBusyCheck,
        _cloud = cloud,
        _orderStore = orderStore,
+       _flowLog = flowLog,
        _posOrders = posOrders,
        _decidePosOrder = decidePosOrder,
        _observeLeaderUpdate = observeLeaderUpdate,
@@ -485,6 +499,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
        _publishCayeFault = publishCayeFault,
        _publishCayeStatus = publishCayeStatus,
        _publishCayeRinsing = publishCayeRinsing,
+       _publishNudofDispense = publishNudofDispense,
        _publishCayeCleaning = publishCayeCleaning,
        _sendRinsingCommand = sendRinsingCommand,
        _sendCleaningCommand = sendCleaningCommand,
@@ -558,6 +573,7 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// 6. Observe calibration status → [_handleCalibrationStatus]
   /// 7. Observe follower action requests → [_handleFollowerSyncRequest]
   void _initAsLeader() {
+    unawaited(_flowLog.start());
     final Future<void> restore = _restoreLiveOrdersSnapshot();
     unawaited(restore);
     // POS orders wait for the restore, so the duplicate check sees the
@@ -1338,6 +1354,17 @@ class FlowHubCubit extends Cubit<FlowHubState> {
         '(apower=${reading.apower}W, baseline=${baseline}W)',
       );
       unawaited(_publishWledApi(WledDevice.nudof01, _wledIdleCommand));
+      // Announced once, so the Flow Log keeps this end instead of every
+      // power reading.
+      final int version = _nextLeaderUpdateVersion();
+      unawaited(_publishNudofDispense(NudofDispenseMessage(
+        eventId: '${NetworkConstants.mqttDeviceId}-nudof-dispense-$version',
+        version: version,
+        orderNo: active.orderNo,
+        seq: active.subItemIndex + 1,
+        apower: reading.apower,
+        baseline: baseline,
+      )));
     }
   }
 
@@ -2013,6 +2040,9 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     );
   }
 
+  /// No longer used for the printed QR (it carries the full orderNo again);
+  /// kept so a scan of an older label (letters stripped) still matches.
+  ///
   /// Strips any leading letters from [orderNo] for the printed QR only (the
   /// real orderNo — shown as text on the label, used everywhere else —
   /// is untouched). Diagnostic experiment: the physical scanner drops a
@@ -2051,7 +2081,9 @@ class FlowHubCubit extends Cubit<FlowHubState> {
           machineOrderNo: '${order.orderNo}.$seq',
           orderNo: order.orderNo,
           subItemIndex: index,
-          qrData: '${dispenser.dispenserData}|${_qrOrderNo(order.orderNo)}.$seq.$totSeq,pkey:$pKey',
+          // Full orderNo in the label QR (see _startManufacturing).
+          // qrData: '${dispenser.dispenserData}|${_qrOrderNo(order.orderNo)}.$seq.$totSeq,pkey:$pKey',
+          qrData: '${dispenser.dispenserData}|${order.orderNo}.$seq.$totSeq,pkey:$pKey',
         );
       },
     );

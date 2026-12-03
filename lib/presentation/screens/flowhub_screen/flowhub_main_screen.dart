@@ -8,6 +8,7 @@ import 'package:flowhub/core/di/di.dart';
 import 'package:flowhub/core/theme/app_theme.dart';
 import 'package:flowhub/domain/entities/index.dart';
 import 'package:flowhub/domain/entities/order_sync/order_sync_rejection.dart';
+import 'package:flowhub/domain/entities/flow_log/flow_log_rejection.dart';
 import 'package:flowhub/presentation/cubit/index.dart';
 import 'package:flowhub/presentation/enums/index.dart';
 import 'package:flowhub/presentation/screens/caye_management_screen/caye_management_screen.dart';
@@ -51,6 +52,8 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
   StreamSubscription<String>? _posCancelSubscription;
   // Order versions Flow Manager rejected for good (leader only).
   StreamSubscription<OrderSyncRejection>? _syncRejectionSubscription;
+  // Log batches Flow Manager rejected for good (leader only).
+  StreamSubscription<FlowLogRejection>? _logRejectionSubscription;
 
   @override
   void initState() {
@@ -62,6 +65,9 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
       _syncRejectionSubscription = _cubit.orderSyncRejections.listen(
         _showSyncRejection,
       );
+      _logRejectionSubscription = _cubit.flowLogRejections.listen(
+        _showLogRejection,
+      );
     }
   }
 
@@ -72,6 +78,7 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
     _reminderSubscription?.cancel();
     _posCancelSubscription?.cancel();
     _syncRejectionSubscription?.cancel();
+    _logRejectionSubscription?.cancel();
     _reminder?.close();
     _orderListController.dispose();
     _cubit.close();
@@ -149,6 +156,23 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
         content: Text(
           'Order ${rejection.orderNo} could not be synced to Flow Manager'
           '$reason',
+        ),
+      ),
+    );
+  }
+
+  /// A Flow Log batch Flow Manager rejected for good (its logs stay on the
+  /// hub, quarantined). Rare, and nothing for staff to do, so it shows
+  /// briefly; the details are in the log.
+  void _showLogRejection(FlowLogRejection rejection) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 5),
+        content: Text(
+          '${rejection.count} MQTT log(s) could not be synced to Flow Manager',
         ),
       ),
     );

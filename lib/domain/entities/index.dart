@@ -4,6 +4,7 @@ export 'caye_fault_code/caye_fault_code.dart';
 export 'board/board_update_message.dart';
 export 'kiosk_update/kiosk_update_message.dart';
 export 'caye_event/caye_event_message.dart';
+export 'nudof_dispense/nudof_dispense_message.dart';
 export 'caye_fault/caye_fault_message.dart';
 export 'caye_status/caye_status_message.dart';
 export 'extraction_progress/extraction_progress.dart';

@@ -109,6 +109,8 @@ abstract interface class IMqttDataSource {
   Future<void> publishCayeRinsing(CayeEventMessage message);
   /// Leader-only: broadcasts a Caye 0x03 Cleaning Event Report.
   Future<void> publishCayeCleaning(CayeEventMessage message);
+  /// Leader-only: announces a Nudof dispense end (not retained).
+  Future<void> publishNudofDispense(NudofDispenseMessage message);
   /// Publishes [body] as JSON to [device]'s own `<topicKey>/api` sub-topic,
   /// per WLED's own MQTT convention for its JSON API (e.g.
   /// `{"on":true,"bri":255,"seg":[{"col":[[r,g,b]]}]}` to set a solid color,
@@ -189,6 +191,9 @@ class MqttDataSource implements IMqttDataSource {
   static const _topicCayeStatus = 'beta/flowhub/caye/status';
   static const _topicCayeRinsing = 'beta/flowhub/caye/rinsing';
   static const _topicCayeCleaning = 'beta/flowhub/caye/cleaning';
+  // One message per Nudof dispense the leader saw end (power draw back to
+  // idle) — the Flow Log keeps this instead of every Shelly power reading.
+  static const _topicNudofDispense = 'beta/flowhub/nudof/dispense';
   // One MQTT "Device Topic" per physical WLED unit — see WledDevice's own
   // doc comment. WLED's own convention: JSON API commands go to that
   // Device Topic + "/api".
@@ -1085,6 +1090,28 @@ class MqttDataSource implements IMqttDataSource {
       retain: true,
     );
     Log.d(_tag, 'Published $_topicCayeStatus (version=${message.version})');
+  }
+
+  /// Leader-only: announces a Nudof dispense end. Not retained — a one-off
+  /// event, not standing state.
+  @override
+  Future<void> publishNudofDispense(NudofDispenseMessage message) async {
+    final client = _client;
+    if (client == null ||
+        client.connectionStatus?.state != MqttConnectionState.connected) {
+      Log.w(_tag, 'publishNudofDispense skipped — not connected');
+      return;
+    }
+    final builder = MqttClientPayloadBuilder()
+      ..addUTF8String(jsonEncode(message.toJson()));
+    client.publishMessage(
+      _topicNudofDispense,
+      MqttQos.atLeastOnce,
+      builder.payload!,
+      retain: false,
+    );
+    Log.d(_tag,
+        'Published $_topicNudofDispense (${message.orderNo} seq ${message.seq})');
   }
 
   /// Leader-only: broadcasts a Caye 0x12 Rinsing Event Report. Not
