@@ -241,7 +241,7 @@ void main() {
     test('seq counts up and is never reused after a delete', () async {
       expect(await buffer.append(_entry('t')), 1);
       expect(await buffer.append(_entry('t')), 2);
-      await buffer.deleteRange(1, 2);
+      await db.delete('mqtt_logs');
       expect(await buffer.append(_entry('t')), 3);
     });
 
@@ -262,9 +262,15 @@ void main() {
       expect((await buffer.pending(limit: 10)).map((r) => r.seq), <int>[3, 4]);
       final List<MqttLogRowRaw> flying = await buffer.inFlight();
       expect(flying.map((r) => r.batchId), <String?>['b1', 'b1']);
-      await buffer.quarantine(1, 2);
+      // Only the in-flight rows of the named batch.
+      expect(await buffer.quarantine(1, 4, 'other'), 0);
+      expect(await buffer.deleteRange(1, 4, 'other'), 0);
+      expect(await buffer.quarantine(1, 4, 'b1'), 2);
       expect(await buffer.inFlight(), isEmpty);
-      expect(await buffer.deleteRange(3, 4), 2);
+      expect(await buffer.deleteRange(1, 4, 'b1'), 0);
+      expect((await buffer.pending(limit: 10)).map((r) => r.seq), <int>[3, 4]);
+      await buffer.markInFlight(3, 4, 'b2');
+      expect(await buffer.deleteRange(3, 4, 'b2'), 2);
     });
 
     test('rows recorded before the cutoff are deleted', () async {
@@ -439,11 +445,11 @@ void main() {
       }
     }
 
+    // The ack carries no batch_id: Flow Manager is not known to echo it.
     Future<void> ack(Map<String, dynamic> batch, String status) async {
       sender.handleMessage((
         topic: 'flow/hub/S1/H1/log-ack',
         json: <String, dynamic>{
-          'batch_id': batch['batch_id'],
           'stream_epoch': batch['stream_epoch'],
           'first_seq': batch['first_seq'],
           'last_seq': batch['last_seq'],
@@ -513,7 +519,7 @@ void main() {
 
     test('a batch stops at a seq gap', () async {
       await appendLogs(5);
-      await buffer.quarantine(3, 3);
+      await db.delete('mqtt_logs', where: 'seq = 3');
       await sender.tick();
       expect(mqtt.batches.map((b) => b['last_seq']), <int>[2, 5]);
       expect(mqtt.batches.last['first_seq'], 4);
@@ -568,6 +574,51 @@ void main() {
         'SAVED',
       );
       expect(await buffer.inFlight(), hasLength(1));
+    });
+
+    test('an ack wider than the batch touches nothing', () async {
+      await appendLogs(5);
+      await sender.tick();
+      final Map<String, dynamic> sent = mqtt.batches.single;
+      await appendLogs(3);
+      await ack(<String, dynamic>{...sent, 'last_seq': 8}, 'SAVED');
+      await ack(<String, dynamic>{...sent, 'last_seq': 8}, 'REJECTED');
+      expect(await buffer.inFlight(), hasLength(5));
+      expect(await buffer.pending(limit: 10), hasLength(3));
+    });
+
+    test('an ack for no in-flight batch touches nothing', () async {
+      await appendLogs(5);
+      await ack(<String, dynamic>{
+        'stream_epoch': await buffer.streamEpoch(),
+        'first_seq': 1,
+        'last_seq': 5,
+      }, 'SAVED');
+      expect(await buffer.pending(limit: 10), hasLength(5));
+    });
+
+    test('a repeated SAVED ack does not delete the next batch', () async {
+      await appendLogs(2);
+      await sender.tick();
+      final Map<String, dynamic> first = mqtt.batches.single;
+      await ack(first, 'SAVED');
+      await appendLogs(2);
+      await sender.tick();
+      await ack(<String, dynamic>{...first, 'last_seq': 4}, 'SAVED');
+      await ack(first, 'SAVED');
+      expect((await buffer.inFlight()).map((r) => r.seq), <int>[3, 4]);
+    });
+
+    test('SAVED keeps pending rows inside the acked range', () async {
+      await appendLogs(3);
+      await sender.tick();
+      final Map<String, dynamic> sent = mqtt.batches.single;
+      await db.update('mqtt_logs', <String, Object?>{
+        'state': MqttLogState.pending.code,
+        'batch_id': null,
+      }, where: 'seq = 2');
+      await ack(sent, 'SAVED');
+      expect((await buffer.pending(limit: 10)).map((r) => r.seq), <int>[2]);
     });
 
     test('nothing is sent while orders are unsent or offline', () async {

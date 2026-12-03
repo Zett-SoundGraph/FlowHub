@@ -218,10 +218,13 @@ class MqttLogSyncSender {
     return Duration(milliseconds: (base * jitter).round());
   }
 
-  /// Handles a `log-ack`, matched by stream_epoch + first_seq..last_seq.
-  /// 1. Another stream (an old buffer): ignored.
-  /// 2. SAVED: deletes the rows.
-  /// 3. REJECTED: quarantines the rows, logs and announces it.
+  /// Handles a `log-ack`, matched to one in-flight batch by stream_epoch +
+  /// the exact first_seq..last_seq it was sent with.
+  /// 1. Another stream (an old buffer), or no in-flight batch with exactly
+  ///    that range (wider, stale or duplicate ack): ignored.
+  /// 2. SAVED: deletes that batch's rows.
+  /// 3. REJECTED: quarantines that batch's rows, logs and announces it.
+  /// Only that batch's in-flight rows are touched; pending rows never are.
   @visibleForTesting
   void handleMessage(CloudMqttMessage message) {
     final CloudIdentity? identity = _mqtt.identity;
@@ -246,15 +249,24 @@ class MqttLogSyncSender {
       Log.w(_tag, 'log-ack for another stream ($epoch) — ignored');
       return;
     }
+    final _Batch? batch = _batchFor(first, last);
+    if (batch == null) {
+      Log.w(_tag, 'log-ack for no in-flight batch ($first..$last) — ignored');
+      return;
+    }
     switch (status) {
       case 'SAVED':
-        final int deleted = await _buffer.deleteRange(first, last);
-        _forget(first, last);
+        final int deleted = await _buffer.deleteRange(
+          batch.firstSeq,
+          batch.lastSeq,
+          batch.batchId,
+        );
+        _inFlight.remove(batch.batchId);
         Log.d(_tag, 'Saved logs $first..$last ($deleted row(s) deleted)');
       case 'REJECTED':
         final String error = json['error']?.toString() ?? '';
-        await _buffer.quarantine(first, last);
-        _forget(first, last);
+        await _buffer.quarantine(batch.firstSeq, batch.lastSeq, batch.batchId);
+        _inFlight.remove(batch.batchId);
         Log.e(
           _tag,
           'Logs $first..$last REJECTED by Flow Manager'
@@ -268,9 +280,14 @@ class MqttLogSyncSender {
     }
   }
 
-  void _forget(int first, int last) => _inFlight.removeWhere(
-    (_, _Batch b) => b.firstSeq >= first && b.lastSeq <= last,
-  );
+  /// The in-flight batch sent with exactly [first]..[last], or null.
+  /// (Flow Manager is not known to echo batch_id, so the range is the key.)
+  _Batch? _batchFor(int first, int last) {
+    for (final _Batch batch in _inFlight.values) {
+      if (batch.firstSeq == first && batch.lastSeq == last) return batch;
+    }
+    return null;
+  }
 
   /// Deletes rows older than [keepFor] (any state); the cloud sees their
   /// range as a gap. Reloads the in-flight batches when any went.

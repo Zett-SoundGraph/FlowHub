@@ -34,12 +34,14 @@ abstract interface class IMqttLogLocalDataSource {
   /// Puts the pending rows [firstSeq]..[lastSeq] in flight as [batchId].
   Future<void> markInFlight(int firstSeq, int lastSeq, String batchId);
 
-  /// Deletes the rows [firstSeq]..[lastSeq] (stored by Flow Manager).
+  /// Deletes the in-flight rows [firstSeq]..[lastSeq] of [batchId] (stored
+  /// by Flow Manager); rows in any other state or batch are kept.
   /// Returns how many.
-  Future<int> deleteRange(int firstSeq, int lastSeq);
+  Future<int> deleteRange(int firstSeq, int lastSeq, String batchId);
 
-  /// Quarantines the rows [firstSeq]..[lastSeq]. Returns how many.
-  Future<int> quarantine(int firstSeq, int lastSeq);
+  /// Quarantines the in-flight rows [firstSeq]..[lastSeq] of [batchId];
+  /// rows in any other state or batch are kept. Returns how many.
+  Future<int> quarantine(int firstSeq, int lastSeq, String batchId);
 
   /// Deletes every row recorded before [cutoff], whatever its state.
   Future<MqttLogPruneResult> deleteRecordedBefore(DateTime cutoff);
@@ -167,25 +169,36 @@ class MqttLogLocalDataSource implements IMqttLogLocalDataSource {
   }
 
   @override
-  Future<int> deleteRange(int firstSeq, int lastSeq) async {
+  Future<int> deleteRange(int firstSeq, int lastSeq, String batchId) async {
     final Database db = await _db;
     return db.delete(
       'mqtt_logs',
-      where: 'seq BETWEEN ? AND ?',
-      whereArgs: <Object?>[firstSeq, lastSeq],
+      where: _inFlightBatch,
+      whereArgs: _inFlightBatchArgs(firstSeq, lastSeq, batchId),
     );
   }
 
   @override
-  Future<int> quarantine(int firstSeq, int lastSeq) async {
+  Future<int> quarantine(int firstSeq, int lastSeq, String batchId) async {
     final Database db = await _db;
     return db.update(
       'mqtt_logs',
       <String, Object?>{'state': MqttLogState.quarantined.code},
-      where: 'seq BETWEEN ? AND ?',
-      whereArgs: <Object?>[firstSeq, lastSeq],
+      where: _inFlightBatch,
+      whereArgs: _inFlightBatchArgs(firstSeq, lastSeq, batchId),
     );
   }
+
+  /// Only the in-flight rows of one batch, so an ack never touches rows
+  /// that were not sent (pending) or belong to another batch.
+  static const String _inFlightBatch =
+      'state = ? AND batch_id = ? AND seq BETWEEN ? AND ?';
+
+  static List<Object?> _inFlightBatchArgs(
+    int firstSeq,
+    int lastSeq,
+    String batchId,
+  ) => <Object?>[MqttLogState.inFlight.code, batchId, firstSeq, lastSeq];
 
   @override
   Future<MqttLogPruneResult> deleteRecordedBefore(DateTime cutoff) async {
