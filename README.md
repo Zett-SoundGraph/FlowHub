@@ -110,6 +110,52 @@ flutter pub run build_runner build
 flutter run -t lib/main_dev.dart
 ```
 
+### 3.5 Env and signing files
+
+These files hold secrets and are **not committed** (they're gitignored). Ask the
+team lead for them.
+
+| File | Put it in | What it's for |
+|---|---|---|
+| `env.json` | project root | MQTT credentials, passed to the app at build time |
+| `key.properties` | `android/` | Signing config: keystore path, alias, passwords |
+| `sg-flow-hub-upload-key.jks` | `android/` | FlowHub's own release keystore (alias `upload`) |
+
+```
+FlowHub/
+├── android/
+│   ├── app/
+│   ├── key.properties               ← not committed
+│   └── sg-flow-hub-upload-key.jks   ← not committed
+└── env.json                         ← not committed
+```
+
+Copy the files in as they are; don't edit or rename them. `key.properties`
+points at the keystore as `storeFile=../sg-flow-hub-upload-key.jks`, a path relative to
+`android/app/`, so the two must sit side by side in `android/`.
+
+**Env.** `env.json` holds `MQTT_USERNAME` and `MQTT_PASSWORD`, which the app
+reads with `String.fromEnvironment`. `scripts/build_apk.sh` passes it to
+Flutter automatically and stops if the file is missing. With a plain
+`flutter run` or `flutter build`, add `--dart-define-from-file=env.json`,
+or the app is built with empty MQTT credentials and can't connect.
+
+**Signing.** `android/app/build.gradle.kts` reads `android/key.properties`. Release and debug
+builds both sign with FlowHub's key, so a debug build installs over a release
+build and the other way round. Without `key.properties`, every build (debug
+included) stops with `Missing …/key.properties`; nothing falls back to the
+Android debug key.
+
+- Every CafeBeta app has its **own** key. Never copy another app's
+  `key.properties` or keystore into this project.
+- Android won't update an installed app with an APK signed by a different
+  key. A device that has FlowHub signed with the old shared key or the debug
+  key needs it uninstalled first.
+- To check the keystore, run
+  `keytool -list -v -keystore android/sg-flow-hub-upload-key.jks`. It must show alias `upload`
+  with SHA-256
+  `42:DD:D1:61:F2:2C:33:00:8B:8C:96:BC:58:3D:F3:2A:B6:61:12:1C:21:FF:12:15:9A:F1:9B:6D:08:24:A2:59`.
+
 ## 4. Running by Environment
 
 The project has two main entrypoints:
@@ -122,13 +168,13 @@ The project has two main entrypoints:
 Run dev:
 
 ```bash
-flutter run --flavor dev -t lib/main_dev.dart
+flutter run --flavor dev -t lib/main_dev.dart --dart-define-from-file=env.json
 ```
 
 Run prod:
 
 ```bash
-flutter run --flavor prod -t lib/main_prod.dart
+flutter run --flavor prod -t lib/main_prod.dart --dart-define-from-file=env.json
 ```
 
 Notes:
@@ -141,8 +187,8 @@ Notes:
 Build APK by flavor:
 
 ```bash
-flutter build apk --flavor dev -t lib/main_dev.dart
-flutter build apk --flavor prod -t lib/main_prod.dart
+flutter build apk --flavor dev -t lib/main_dev.dart --dart-define-from-file=env.json
+flutter build apk --flavor prod -t lib/main_prod.dart --dart-define-from-file=env.json
 ```
 
 ## 5. Folder Structure
