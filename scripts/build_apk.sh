@@ -23,6 +23,10 @@ Versioning (no --version given):
   pubspec.yaml needed for a normal build. The same-day count is tracked in
   .build_number.local (gitignored, local to this machine) so repeated
   builds on the same day keep incrementing instead of colliding.
+
+Environment:
+  env.json in the project root (gitignored) is required and is passed as
+  --dart-define-from-file, so the APK gets its MQTT credentials.
 EOF
 }
 
@@ -135,13 +139,23 @@ else
   FLUTTER_CMD=(flutter)
 fi
 
-echo "Building flavor=$FLAVOR mode=$MODE target=$TARGET"
-if [[ -n "$BUILD_NAME" && -n "$BUILD_NUMBER" ]]; then
-  "${FLUTTER_CMD[@]}" build apk -t "$TARGET" --flavor "$FLAVOR" "--$MODE" \
-    --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
-else
-  "${FLUTTER_CMD[@]}" build apk -t "$TARGET" --flavor "$FLAVOR" "--$MODE"
+# MQTT credentials (MQTT_USERNAME, MQTT_PASSWORD, ...) are read with
+# String.fromEnvironment, so env.json must be passed as dart-defines or the
+# app ships with empty credentials. env.json is gitignored.
+ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/env.json"
+if [[ ! -f "$ENV_FILE" ]]; then
+  echo "Missing $ENV_FILE (MQTT credentials)."
+  echo "Ask the team lead for it (see README: Env and signing files)."
+  exit 1
 fi
+
+BUILD_ARGS=(build apk -t "$TARGET" --flavor "$FLAVOR" "--$MODE" --dart-define-from-file="$ENV_FILE")
+if [[ -n "$BUILD_NAME" && -n "$BUILD_NUMBER" ]]; then
+  BUILD_ARGS+=(--build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER")
+fi
+
+echo "Building flavor=$FLAVOR mode=$MODE target=$TARGET env=$ENV_FILE"
+"${FLUTTER_CMD[@]}" "${BUILD_ARGS[@]}"
 
 SOURCE_APK="build/app/outputs/flutter-apk/app-${FLAVOR}-${MODE}.apk"
 if [[ ! -f "$SOURCE_APK" ]]; then

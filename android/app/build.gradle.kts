@@ -1,8 +1,22 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing key (android/key.properties + this app's .jks, gitignored).
+// Same setup as FlowUpdater.
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (!keystorePropertiesFile.exists()) {
+    throw GradleException(
+        "Missing ${keystorePropertiesFile.path}: add key.properties and its .jks; the signing key is required.",
+    )
+}
+val keystoreProperties = Properties().apply {
+    keystorePropertiesFile.inputStream().use { load(it) }
 }
 
 android {
@@ -54,9 +68,23 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            // storeFile is relative to this module (android/app), per Flutter's convention.
+            storeFile = file(keystoreProperties.getProperty("storeFile"))
+            storePassword = keystoreProperties.getProperty("storePassword")
+            keyAlias = keystoreProperties.getProperty("keyAlias")
+            keyPassword = keystoreProperties.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
+        // Debug uses the same key so it installs over a release build on devices.
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("release")
+        }
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
