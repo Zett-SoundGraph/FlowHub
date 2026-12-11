@@ -23,6 +23,8 @@ _LeaderUpdateMessage _$LeaderUpdateMessageFromJson(Map<String, dynamic> json) =>
       isLabelAttached: json['isLabelAttached'] as bool? ?? false,
       isConnected: json['isConnected'] as bool? ?? false,
       isCayeConnected: json['isCayeConnected'] as bool? ?? false,
+      doneCount: (json['doneCount'] as num?)?.toInt() ?? 0,
+      doneDigest: json['doneDigest'] as String? ?? '',
     );
 
 Map<String, dynamic> _$LeaderUpdateMessageToJson(
@@ -39,4 +41,6 @@ Map<String, dynamic> _$LeaderUpdateMessageToJson(
   'isLabelAttached': instance.isLabelAttached,
   'isConnected': instance.isConnected,
   'isCayeConnected': instance.isCayeConnected,
+  'doneCount': instance.doneCount,
+  'doneDigest': instance.doneDigest,
 };

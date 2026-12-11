@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flowhub/core/utils/log.dart';
 import 'package:flowhub/data/sources/remote/cloud_mqtt_data_source.dart';
 import 'package:flowhub/data/sources/remote/flow_manager_api_data_source.dart';
+import 'package:flowhub/domain/entities/flow_installation/device_build.dart';
 import 'package:flowhub/domain/entities/flow_installation/flow_app_update_progress.dart';
 import 'package:flowhub/domain/entities/flow_installation/store_device.dart';
 import 'package:flowhub/domain/entities/flow_installation/update_request_result.dart';
@@ -39,24 +40,69 @@ class FlowInstallationRepositoryImpl implements FlowInstallationRepository {
   @override
   Stream<void> get versionNotices => _versionNotices.stream;
 
+  ({StoreDevices devices, DateTime at})? _lastKnown;
+
+  @override
+  ({StoreDevices devices, DateTime at})? get lastKnown => _lastKnown;
+
+  @override
+  bool get isConnected => _mqtt.isConnected;
+
+  @override
+  Stream<bool> get connection => _mqtt.connectionStream;
+
   @override
   Future<StoreDevices> getStoreDevices(String storeId) async {
     final Map<String, dynamic> data = await _api.getDeviceState(storeId);
     final List<Object?> devices = (data['devices'] as List<Object?>?) ?? <Object?>[];
-    return StoreDevices(
+    final StoreDevices result = StoreDevices(
       pending: (data['pending'] as num?)?.toInt() ?? 0,
       devices: <StoreDevice>[
         for (final Object? item in devices)
           if (item is Map<String, dynamic>) _toDevice(item),
       ],
     );
+    _lastKnown = (devices: result, at: DateTime.now());
+    return result;
+  }
+
+  @override
+  Future<List<DeviceBuild>> getDeviceBuilds(
+    String storeId,
+    String deviceId,
+  ) async {
+    final Map<String, dynamic> data = await _api.getDeviceBuilds(
+      storeId,
+      deviceId,
+    );
+    final List<Object?> builds = (data['builds'] as List<Object?>?) ?? <Object?>[];
+    return <DeviceBuild>[
+      for (final Object? item in builds)
+        if (item is Map<String, dynamic> && item['versionId'] is num)
+          DeviceBuild(
+            versionId: (item['versionId'] as num).toInt(),
+            versionNo: _str(item['versionNo']),
+            group: _str(item['group']),
+            releaseNote: _str(item['releaseNote']),
+            current: item['current'] == true,
+            latest: item['latest'] == true,
+            differentGroup: item['differentGroup'] == true,
+            olderThanCurrent: item['olderThanCurrent'] == true,
+            uploadedAt: _time(item['uploadedAt']),
+          ),
+    ];
   }
 
   @override
   Future<List<UpdateRequestResult>> requestUpdates(
-    List<String> deviceIds,
+    List<UpdateTarget> targets,
   ) async {
-    final Map<String, dynamic> data = await _api.requestUpdate(deviceIds);
+    final Map<String, dynamic> data = await _api.requestUpdate(
+      <({String deviceId, int? versionId})>[
+        for (final UpdateTarget t in targets)
+          (deviceId: t.deviceId, versionId: t.versionId),
+      ],
+    );
     Log.i(
       _tag,
       'Update request: queued=${data['queued']} skipped=${data['skipped']} '
@@ -101,7 +147,35 @@ class FlowInstallationRepositoryImpl implements FlowInstallationRepository {
     releaseNote: _str(json['releaseNote']),
     updateAvailable: json['updateAvailable'] == true,
     updateStatus: _str(json['updateStatus']),
+    releaseDate: _time(json['releaseDate']),
+    installedAt: _time(json['installedAt']),
+    update: _toUpdate(json['update']),
   );
+
+  static DeviceUpdateInfo? _toUpdate(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    return DeviceUpdateInfo(
+      requestId: _str(json['requestId']),
+      status: _str(json['status']),
+      isRollback: json['isRollback'] == true,
+      targetVersion: _str(json['targetVersion']),
+      progressPercent: (json['progressPercent'] as num?)?.toInt(),
+      attemptNo: (json['attemptNo'] as num?)?.toInt(),
+      maxAttempts: (json['maxAttempts'] as num?)?.toInt(),
+      failureReason: json['failureReason'] as String?,
+      waitReason: json['waitReason'] as String?,
+      finishedAt: _time(json['finishedAt']),
+    );
+  }
+
+  /// FlowManager times: ISO 8601 without an offset are UTC.
+  static DateTime? _time(Object? value) {
+    final String text = _str(value);
+    if (text.isEmpty) return null;
+    final bool hasZone =
+        text.endsWith('Z') || RegExp(r'[+-]\d\d:?\d\d$').hasMatch(text);
+    return DateTime.tryParse(hasZone ? text : '${text}Z')?.toLocal();
+  }
 
   /// The MQ-2 envelope: `{requestId, commandCode: 100, data: {...}}`.
   /// Returns `null` for anything else on the topic.

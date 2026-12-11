@@ -24,6 +24,8 @@ abstract class OrderRepository {
   Stream<FleetHeartbeatEvent> get fleetHeartbeatStream;
   Stream<Order> get kioskOrderStream;
   Stream<LeaderUpdateMessage> get leaderUpdateStream;
+  /// Follower-side: DONE orders from the leader (see DoneOrdersMessage).
+  Stream<DoneOrdersMessage> get doneOrdersStream;
   Stream<FollowerSyncRequest> get followerSyncRequestStream;
   Map<String, DateTime> get fleetLastSeen;
 
@@ -49,6 +51,12 @@ abstract class OrderRepository {
   /// Leader-only: see IMqttDataSource.publishClearFillGridTest's doc comment.
   Future<void> clearPickupTableTestGrid();
   Future<void> publishLeaderUpdate(LeaderUpdateMessage message);
+  /// Leader-only: sends DONE orders to followers (see DoneOrdersMessage).
+  Future<void> publishDoneOrders({
+    required String mode,
+    required String batchId,
+    required List<Order> orders,
+  });
   Future<void> publishFollowerSync(FollowerSyncRequest request);
   /// Leader-only: broadcasts the lightweight order summary display boards
   /// (Flow Board / Pickup Board) need, on its own dedicated topic.
@@ -79,4 +87,6 @@ abstract class OrderRepository {
 
   Future<bool> completeCooking(Order order, SubItem subItem);
   Future<bool> completePickup(Order order);
+  /// Tells the pickup table [orderNo] was cancelled.
+  Future<bool> notifyOrderCancelled(String orderNo);
 }

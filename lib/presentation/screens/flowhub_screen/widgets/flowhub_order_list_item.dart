@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flowhub/core/theme/app_theme.dart';
@@ -25,6 +26,13 @@ class FlowHubOrderListItem extends StatelessWidget {
   final VoidCallback onPrint;
   final void Function(int subItemIndex) onPrintItem;
   final Future<void> Function(Order order, SubItem subItem) onCompleteCooking;
+  // Held for [_cancelPressDuration] on the row: asks to cancel the order.
+  // Only offered while the order can still be cancelled (not DONE, not
+  // already cancelled).
+  final VoidCallback? onRequestCancel;
+
+  /// How long the row must be held before the cancel popup opens.
+  static const Duration _cancelPressDuration = Duration(seconds: 2);
 
   const FlowHubOrderListItem({
     super.key,
@@ -36,6 +44,7 @@ class FlowHubOrderListItem extends StatelessWidget {
     required this.onPrint,
     required this.onPrintItem,
     required this.onCompleteCooking,
+    this.onRequestCancel,
   });
 
   String get _drinkBadgeAsset => switch (tab) {
@@ -75,9 +84,18 @@ class FlowHubOrderListItem extends StatelessWidget {
     final receivedAt = order.receivedAt ?? now;
     final elapsed = now.difference(order.stateEnteredAt ?? now);
     final isDelayed = tab != OrderTab.done && elapsed >= kDelayThreshold;
-    final orderNoColor = isDelayed
-        ? const Color(0xFFE93C3C)
-        : FlowHubColors.orderNoText;
+    final bool cancelled = order.isCancelled;
+    // A cancelled order's number is struck through and faded, so it stands
+    // out in DONE even while the row is collapsed.
+    final orderNoColor = cancelled
+        ? FlowHubColors.orderNoText.withValues(alpha: 0.35)
+        : isDelayed
+            ? const Color(0xFFE93C3C)
+            : FlowHubColors.orderNoText;
+    final TextDecoration orderNoDecoration =
+        cancelled ? TextDecoration.lineThrough : TextDecoration.none;
+    final bool canCancel =
+        onRequestCancel != null && !cancelled && tab != OrderTab.done;
     final avgProgress = order.aggregateProgress;
 
     const drinkBadgeLeft = 405.0;
@@ -99,7 +117,21 @@ class FlowHubOrderListItem extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          InkWell(
+          // A 2-second press asks to cancel; a plain tap still expands.
+          RawGestureDetector(
+            gestures: <Type, GestureRecognizerFactory>{
+              if (canCancel)
+                LongPressGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                        LongPressGestureRecognizer>(
+                  () => LongPressGestureRecognizer(
+                    duration: _cancelPressDuration,
+                  ),
+                  (LongPressGestureRecognizer r) =>
+                      r.onLongPress = onRequestCancel,
+                ),
+            },
+            child: InkWell(
             borderRadius: rowRadius,
             onTap: onTap,
             child: Container(
@@ -163,6 +195,9 @@ class FlowHubOrderListItem extends StatelessWidget {
                                 height: 1.35,
                                 letterSpacing: -0.66 * scale,
                                 color: orderNoColor,
+                                decoration: orderNoDecoration,
+                                decorationColor: orderNoColor,
+                                decorationThickness: 2,
                               ),
                             ),
                           ),
@@ -180,6 +215,9 @@ class FlowHubOrderListItem extends StatelessWidget {
                                 height: 1.35,
                                 letterSpacing: -0.66 * scale,
                                 color: orderNoColor,
+                                decoration: orderNoDecoration,
+                                decorationColor: orderNoColor,
+                                decorationThickness: 2,
                               ),
                             ),
                           ),
@@ -374,6 +412,7 @@ class FlowHubOrderListItem extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
           if (expanded)
             _OrderExpandPanel(
@@ -574,6 +613,7 @@ class _OrderExpandPanel extends StatelessWidget {
               orderNo: order.orderNo,
               subItemIndex: i,
               subItem: order.items[i],
+              cancelled: order.isCancelled,
               onPrint: () => onPrintItem(i),
             ),
           ],
@@ -589,6 +629,8 @@ class _OrderItemRow extends StatelessWidget {
   final String orderNo;
   final int subItemIndex;
   final SubItem subItem;
+  // The order was cancelled: the pill reads "Canceled" and stops cycling.
+  final bool cancelled;
   final VoidCallback onPrint;
 
   const _OrderItemRow({
@@ -597,6 +639,7 @@ class _OrderItemRow extends StatelessWidget {
     required this.orderNo,
     required this.subItemIndex,
     required this.subItem,
+    required this.cancelled,
     required this.onPrint,
   });
 
@@ -714,9 +757,12 @@ class _OrderItemRow extends StatelessWidget {
                       scale: scale,
                       tab: subItem.tab,
                       progress: subItem.progress,
-                      onTap: () => context
-                          .read<FlowHubCubit>()
-                          .cycleItemStatus(orderNo, subItemIndex),
+                      cancelled: cancelled,
+                      onTap: cancelled
+                          ? null
+                          : () => context
+                              .read<FlowHubCubit>()
+                              .cycleItemStatus(orderNo, subItemIndex),
                     ),
                   ),
                   Positioned(
@@ -963,12 +1009,16 @@ class _StatusPill extends StatelessWidget {
   final double scale;
   final OrderTab tab;
   final double progress;
-  final VoidCallback onTap;
+  // A cancelled order shows a red "Canceled" pill instead of its tab.
+  final bool cancelled;
+  // Null: not tappable (a cancelled order no longer cycles).
+  final VoidCallback? onTap;
 
   const _StatusPill({
     required this.scale,
     required this.tab,
     required this.progress,
+    this.cancelled = false,
     required this.onTap,
   });
 
@@ -1009,6 +1059,9 @@ class _StatusPill extends StatelessWidget {
   }
 
   Widget _pill() {
+    if (cancelled) {
+      return _solid('Canceled', FlowHubColors.cancelRed, Colors.white);
+    }
     switch (tab) {
       case OrderTab.newOrder:
         return _solid('New', const Color(0xFFE5F0F7), const Color(0x941A1C1E));

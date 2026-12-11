@@ -88,6 +88,9 @@ class FlowHubColors {
   static const cardBg = Color(0xFFFFFCF7);
   static const avatarBg = Color(0xFFF1EFEA);
   static const orderNoText = Color(0xFF33383C);
+  // Cancelled orders: the "Canceled" pill, the swipe-to-cancel reveal and
+  // the confirm button (same red as the delayed order number).
+  static const cancelRed = Color(0xFFE93C3C);
   static const timestampText = Color(0xFF7A7A79);
   static const divider = Color(0xFFF0EAE3);
   static const progressFill = Color(0xFFEEB123);

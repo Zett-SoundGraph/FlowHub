@@ -1,3 +1,4 @@
+import 'package:flowhub/domain/entities/flow_installation/device_build.dart';
 import 'package:flowhub/domain/entities/flow_installation/flow_app_update_progress.dart';
 import 'package:flowhub/domain/entities/flow_installation/store_device.dart';
 import 'package:flowhub/domain/entities/flow_installation/update_request_result.dart';
@@ -9,9 +10,14 @@ abstract class FlowInstallationRepository {
   /// store ID (the device record's `storeId`).
   Future<StoreDevices> getStoreDevices(String storeId);
 
-  /// Asks FlowManager to update each device in [deviceIds] to its latest
-  /// build; FlowManager sends the command to each device's FlowUpdater.
-  Future<List<UpdateRequestResult>> requestUpdates(List<String> deviceIds);
+  /// The Active builds [deviceId] can be updated or rolled back to, newest
+  /// first.
+  Future<List<DeviceBuild>> getDeviceBuilds(String storeId, String deviceId);
+
+  /// Asks FlowManager to update each target to its build (its latest when
+  /// the target has no versionId); FlowManager sends the command to each
+  /// device's FlowUpdater.
+  Future<List<UpdateRequestResult>> requestUpdates(List<UpdateTarget> targets);
 
   /// Progress reports of [storeId]'s updates; subscribes the store's return
   /// topic on the cloud broker.
@@ -24,4 +30,14 @@ abstract class FlowInstallationRepository {
   /// 2. each (re)connection to the cloud broker, for a release published
   ///    while the Hub was offline.
   Stream<void> get versionNotices;
+
+  /// The last device list read from FlowManager in this run, and when; kept
+  /// so the screen can show the last known status while offline.
+  ({StoreDevices devices, DateTime at})? get lastKnown;
+
+  /// Whether this tablet is connected to Flow Cloud now.
+  bool get isConnected;
+
+  /// Connection changes to Flow Cloud.
+  Stream<bool> get connection;
 }

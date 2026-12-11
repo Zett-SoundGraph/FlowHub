@@ -1,6 +1,9 @@
 export 'append_order_history_usecase.dart';
 export 'check_machine_availability_usecase.dart';
 export 'complete_cooking_usecase.dart';
+export 'notify_order_cancelled_usecase.dart';
+export 'observe_done_orders_usecase.dart';
+export 'publish_done_orders_usecase.dart';
 export 'complete_pickup_usecase.dart';
 export 'connect_order_socket_usecase.dart';
 export 'disconnect_order_socket_usecase.dart';

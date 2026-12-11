@@ -35,6 +35,11 @@ abstract class LeaderUpdateMessage with _$LeaderUpdateMessage {
     // instead of being permanently stuck at FlowHubState.initial()'s false.
     @Default(false) bool isConnected,
     @Default(false) bool isCayeConnected,
+    // DONE orders are not in [orders]: they go out once on
+    // `beta/flowhub/leader/done` (see DoneOrdersMessage). These let a
+    // follower check its own DONE list and ask for a resync when it differs.
+    @Default(0) int doneCount,
+    @Default('') String doneDigest,
   }) = _LeaderUpdateMessage;
 
   factory LeaderUpdateMessage.fromJson(Map<String, dynamic> json) =>

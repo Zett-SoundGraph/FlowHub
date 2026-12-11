@@ -416,6 +416,14 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                                       final order = visibleOrders[index];
                                       final isExpanded =
                                           _expandedOrderNo == order.orderNo;
+                                      void requestCancel() =>
+                                          showCancelOrderDialog(
+                                            context: context,
+                                            scale: scale,
+                                            order: order,
+                                            onConfirm: () => _cubit
+                                                .cancelOrder(order.orderNo),
+                                          );
                                       return _SwipeableOrderRow(
                                         scale: scale,
                                         order: order,
@@ -425,11 +433,13 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                                               order.orderNo,
                                               target,
                                             ),
+                                        onRequestCancel: requestCancel,
                                         child: FlowHubOrderListItem(
                                           scale: scale,
                                           order: order,
                                           tab: _selectedTab,
                                           expanded: isExpanded,
+                                          onRequestCancel: requestCancel,
                                           onTap: () => setState(
                                             () => _expandedOrderNo = isExpanded
                                                 ? null
@@ -759,6 +769,8 @@ class _SwipeableOrderRow extends StatefulWidget {
   final Order order;
   final OrderTab fromTab;
   final void Function(OrderTab target) onMoveToTab;
+  // Swiping a NEW order left (it has no previous tab) asks to cancel it.
+  final VoidCallback onRequestCancel;
   final Widget child;
 
   const _SwipeableOrderRow({
@@ -766,6 +778,7 @@ class _SwipeableOrderRow extends StatefulWidget {
     required this.order,
     required this.fromTab,
     required this.onMoveToTab,
+    required this.onRequestCancel,
     required this.child,
   });
 
@@ -782,9 +795,17 @@ class _SwipeableOrderRowState extends State<_SwipeableOrderRow> {
 
   @override
   Widget build(BuildContext context) {
-    final nextTab = widget.fromTab.nextTab;
-    final previousTab = widget.fromTab.previousTab;
-    final direction = switch ((nextTab != null, previousTab != null)) {
+    // A cancelled order no longer moves between tabs.
+    final bool cancelled = widget.order.isCancelled;
+    final nextTab = cancelled ? null : widget.fromTab.nextTab;
+    final previousTab = cancelled ? null : widget.fromTab.previousTab;
+    // NEW has no previous tab: a left swipe there cancels instead.
+    final bool swipeCancels =
+        !cancelled && widget.fromTab == OrderTab.newOrder;
+    final direction = switch ((
+      nextTab != null,
+      previousTab != null || swipeCancels,
+    )) {
       (true, true) => DismissDirection.horizontal,
       (true, false) => DismissDirection.startToEnd,
       (false, true) => DismissDirection.endToStart,
@@ -798,7 +819,7 @@ class _SwipeableOrderRowState extends State<_SwipeableOrderRow> {
         fromTab: widget.fromTab,
         isForward: true,
       );
-    } else if (_progress < 0 && previousTab != null) {
+    } else if (_progress < 0 && (previousTab != null || swipeCancels)) {
       backing = _TabSwipeReveal(
         scale: widget.scale,
         fromTab: widget.fromTab,
@@ -817,6 +838,17 @@ class _SwipeableOrderRowState extends State<_SwipeableOrderRow> {
                 ? details.progress
                 : -details.progress;
           }),
+          // The cancel swipe never dismisses the row itself: it springs back
+          // and the popup decides; a confirmed cancel moves it to DONE.
+          confirmDismiss: (dismissDirection) async {
+            if (dismissDirection == DismissDirection.endToStart &&
+                previousTab == null &&
+                swipeCancels) {
+              widget.onRequestCancel();
+              return false;
+            }
+            return true;
+          },
           onDismissed: (dismissDirection) {
             final target = dismissDirection == DismissDirection.startToEnd
                 ? nextTab
@@ -833,7 +865,7 @@ class _SwipeableOrderRowState extends State<_SwipeableOrderRow> {
 /// Revealed behind an order row while it's being dragged toward an adjacent
 /// tab (figmaImage/3_orderSlide-*.png). Exact per-transition specs given —
 /// each (fromTab, isForward) pair has its own base fill, accent gradient,
-/// corner radius, and label side, since none of the 6 reachable transitions
+/// corner radius, and label side, since none of the 6 reachable transitions (plus the NEW cancel swipe)
 /// share identical values.
 class _TabSwipeRevealSpec {
   final Color baseColor;
@@ -860,7 +892,7 @@ class _TabSwipeRevealSpec {
 
 // Keyed by (fromTab, isForward) — isForward true = dragged right/startToEnd
 // (reveals the next tab), false = dragged left/endToStart (reveals the
-// previous tab). Only the 6 actually-reachable transitions have entries.
+// previous tab). Only the 6 actually-reachable transitions, plus NEW → cancel, have entries.
 final Map<(OrderTab, bool), _TabSwipeRevealSpec> _swipeRevealSpecs = {
   // NEW → BREW (drag right)
   (OrderTab.newOrder, true): const _TabSwipeRevealSpec(
@@ -912,6 +944,16 @@ final Map<(OrderTab, bool), _TabSwipeRevealSpec> _swipeRevealSpecs = {
     textColor: Color(0xFF33383C),
     labelOnLeft: true,
   ),
+  // NEW → cancel (drag left; NEW has no previous tab)
+  (OrderTab.newOrder, false): const _TabSwipeRevealSpec(
+    baseColor: Color(0xFFF6C9C9),
+    accentColor: FlowHubColors.cancelRed,
+    accentStops: [0.80, 0.8846],
+    accentOpacities: [0.2, 0.0],
+    borderRadius: 24,
+    textColor: Color(0xFF7A1414),
+    labelOnLeft: false,
+  ),
   // DONE → CALL (drag left)
   (OrderTab.done, false): const _TabSwipeRevealSpec(
     baseColor: Color(0xFFBBE4B9),
@@ -937,7 +979,7 @@ class _TabSwipeReveal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final targetTab = isForward ? fromTab.nextTab! : fromTab.previousTab!;
+    final OrderTab? targetTab = isForward ? fromTab.nextTab : fromTab.previousTab;
     final spec = _swipeRevealSpecs[(fromTab, isForward)]!;
     // Uniform rounding on all 4 corners is safe here — this widget is now
     // rendered full-size behind the Dismissible (see _SwipeableOrderRow),
@@ -973,7 +1015,8 @@ class _TabSwipeReveal extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 48 * scale),
                 child: Text(
-                  targetTab.label,
+                  // No target tab: the NEW left swipe, which cancels.
+                  targetTab?.label ?? 'CANCEL',
                   style: TextStyle(
                     fontFamily: 'LineSeedJP',
                     fontWeight: FontWeight.w800,

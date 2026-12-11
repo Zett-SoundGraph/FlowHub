@@ -101,8 +101,10 @@ import '../../domain/usecases/get_recipe_popup_ingredients_usecase.dart'
 import '../../domain/usecases/get_recipe_timing_usecase.dart' as _i534;
 import '../../domain/usecases/get_recipe_version_usecase.dart' as _i279;
 import '../../domain/usecases/get_wled_online_snapshot_usecase.dart' as _i35;
+import '../../domain/usecases/notify_order_cancelled_usecase.dart' as _i644;
 import '../../domain/usecases/observe_barcode_scan_usecase.dart' as _i174;
 import '../../domain/usecases/observe_calibration_status_usecase.dart' as _i5;
+import '../../domain/usecases/observe_done_orders_usecase.dart' as _i122;
 import '../../domain/usecases/observe_fleet_heartbeats_usecase.dart' as _i398;
 import '../../domain/usecases/observe_follower_sync_request_usecase.dart'
     as _i282;
@@ -126,6 +128,7 @@ import '../../domain/usecases/publish_caye_cleaning_usecase.dart' as _i859;
 import '../../domain/usecases/publish_caye_fault_usecase.dart' as _i786;
 import '../../domain/usecases/publish_caye_rinsing_usecase.dart' as _i971;
 import '../../domain/usecases/publish_caye_status_usecase.dart' as _i151;
+import '../../domain/usecases/publish_done_orders_usecase.dart' as _i262;
 import '../../domain/usecases/publish_follower_sync_usecase.dart' as _i878;
 import '../../domain/usecases/publish_kiosk_update_usecase.dart' as _i265;
 import '../../domain/usecases/publish_leader_update_usecase.dart' as _i563;
@@ -343,6 +346,9 @@ _i174.GetIt $initGetIt(
   gh.factory<_i26.GetFleetSnapshotUseCase>(
     () => _i26.GetFleetSnapshotUseCase(gh<_i507.OrderRepository>()),
   );
+  gh.factory<_i122.ObserveDoneOrdersUseCase>(
+    () => _i122.ObserveDoneOrdersUseCase(gh<_i507.OrderRepository>()),
+  );
   gh.factory<_i282.ObserveFollowerSyncRequestUseCase>(
     () => _i282.ObserveFollowerSyncRequestUseCase(gh<_i507.OrderRepository>()),
   );
@@ -369,6 +375,9 @@ _i174.GetIt $initGetIt(
   );
   gh.factory<_i151.PublishCayeStatusUseCase>(
     () => _i151.PublishCayeStatusUseCase(gh<_i507.OrderRepository>()),
+  );
+  gh.factory<_i262.PublishDoneOrdersUseCase>(
+    () => _i262.PublishDoneOrdersUseCase(gh<_i507.OrderRepository>()),
   );
   gh.factory<_i878.PublishFollowerSyncUseCase>(
     () => _i878.PublishFollowerSyncUseCase(gh<_i507.OrderRepository>()),
@@ -406,6 +415,9 @@ _i174.GetIt $initGetIt(
   );
   gh.factory<_i500.CompletePickupUseCase>(
     () => _i500.CompletePickupUseCase(gh<_i445.OrderRepository>()),
+  );
+  gh.factory<_i644.NotifyOrderCancelledUseCase>(
+    () => _i644.NotifyOrderCancelledUseCase(gh<_i445.OrderRepository>()),
   );
   gh.factory<_i537.PrintReceiptUseCase>(
     () => _i537.PrintReceiptUseCase(gh<_i85.ReceiptPrinterRepository>()),
@@ -567,6 +579,7 @@ _i174.GetIt $initGetIt(
     () => _i112.FlowHubCubit(
       completeCooking: gh<_i110.CompleteCookingUseCase>(),
       completePickup: gh<_i500.CompletePickupUseCase>(),
+      notifyOrderCancelled: gh<_i644.NotifyOrderCancelledUseCase>(),
       connectOrderSocket: gh<_i6.ConnectOrderSocketUseCase>(),
       disconnectOrderSocket: gh<_i479.DisconnectOrderSocketUseCase>(),
       observeOrderConnection: gh<_i628.ObserveOrderConnectionUseCase>(),
@@ -619,6 +632,8 @@ _i174.GetIt $initGetIt(
       posOrders: gh<_i437.PosOrderRepository>(),
       decidePosOrder: gh<_i311.DecidePosOrderUseCase>(),
       observeLeaderUpdate: gh<_i606.ObserveLeaderUpdateUseCase>(),
+      observeDoneOrders: gh<_i122.ObserveDoneOrdersUseCase>(),
+      publishDoneOrders: gh<_i262.PublishDoneOrdersUseCase>(),
       observeFollowerSyncRequest: gh<_i282.ObserveFollowerSyncRequestUseCase>(),
       publishLeaderUpdate: gh<_i563.PublishLeaderUpdateUseCase>(),
       publishFollowerSync: gh<_i878.PublishFollowerSyncUseCase>(),

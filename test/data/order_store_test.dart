@@ -72,8 +72,15 @@ class _FakeApi implements IFlowManagerApiDataSource {
       <String, dynamic>{};
 
   @override
-  Future<Map<String, dynamic>> requestUpdate(List<String> deviceIds) async =>
-      <String, dynamic>{};
+  Future<Map<String, dynamic>> getDeviceBuilds(
+    String storeId,
+    String deviceId,
+  ) async => <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> requestUpdate(
+    List<({String deviceId, int? versionId})> devices,
+  ) async => <String, dynamic>{};
 
   @override
   Future<List<Map<String, dynamic>>> syncOrders({

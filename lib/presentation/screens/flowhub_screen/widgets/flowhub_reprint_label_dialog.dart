@@ -3,12 +3,16 @@ import 'package:flowhub/core/theme/app_theme.dart';
 
 /// Confirmation popup shown before (re)printing a label — either the header
 /// print button (all beverages) or a single item's QR button (one
-/// beverage), matching figmaImage/4_reprintLabel-1.png / -2.png.
+/// beverage), matching figmaImage/4_reprintLabel-1.png / -2.png. Also used
+/// to confirm cancelling an order, with its own button labels and color.
 class FlowHubReprintLabelDialog extends StatelessWidget {
   final double scale;
   final String title;
   final String subtitle;
   final VoidCallback onReprint;
+  final String dismissLabel;
+  final String confirmLabel;
+  final Color confirmColor;
 
   const FlowHubReprintLabelDialog({
     super.key,
@@ -16,6 +20,9 @@ class FlowHubReprintLabelDialog extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onReprint,
+    this.dismissLabel = 'Cancel',
+    this.confirmLabel = 'Reprint',
+    this.confirmColor = FlowHubColors.navy,
   });
 
   static Future<void> show({
@@ -24,6 +31,9 @@ class FlowHubReprintLabelDialog extends StatelessWidget {
     required String title,
     required String subtitle,
     required VoidCallback onReprint,
+    String dismissLabel = 'Cancel',
+    String confirmLabel = 'Reprint',
+    Color confirmColor = FlowHubColors.navy,
   }) {
     return showDialog(
       context: context,
@@ -37,6 +47,9 @@ class FlowHubReprintLabelDialog extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         onReprint: onReprint,
+        dismissLabel: dismissLabel,
+        confirmLabel: confirmLabel,
+        confirmColor: confirmColor,
       ),
     );
   }
@@ -113,7 +126,7 @@ class FlowHubReprintLabelDialog extends StatelessWidget {
               children: [
                 _DialogButton(
                   scale: scale,
-                  label: 'Cancel',
+                  label: dismissLabel,
                   bg: const Color(0x0DA37B42),
                   fg: const Color(0x941A1C1E),
                   onTap: () => Navigator.of(context).pop(),
@@ -121,8 +134,8 @@ class FlowHubReprintLabelDialog extends StatelessWidget {
                 SizedBox(width: 16 * scale),
                 _DialogButton(
                   scale: scale,
-                  label: 'Reprint',
-                  bg: FlowHubColors.navy,
+                  label: confirmLabel,
+                  bg: confirmColor,
                   fg: Colors.white,
                   shadow: true,
                   onTap: () {

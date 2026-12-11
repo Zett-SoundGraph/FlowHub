@@ -46,6 +46,10 @@ class OrderRepositoryImpl implements OrderRepository {
       _mqttDataSource.leaderUpdateStream;
 
   @override
+  Stream<DoneOrdersMessage> get doneOrdersStream =>
+      _mqttDataSource.doneOrdersStream;
+
+  @override
   Stream<FollowerSyncRequest> get followerSyncRequestStream =>
       _mqttDataSource.followerSyncRequestStream;
 
@@ -97,6 +101,18 @@ class OrderRepositoryImpl implements OrderRepository {
   @override
   Future<void> publishLeaderUpdate(LeaderUpdateMessage message) =>
       _mqttDataSource.publishLeaderUpdate(message);
+
+  @override
+  Future<void> publishDoneOrders({
+    required String mode,
+    required String batchId,
+    required List<Order> orders,
+  }) =>
+      _mqttDataSource.publishDoneOrders(
+        mode: mode,
+        batchId: batchId,
+        orders: orders,
+      );
 
   @override
   Future<void> publishFollowerSync(FollowerSyncRequest request) =>
@@ -153,6 +169,16 @@ class OrderRepositoryImpl implements OrderRepository {
   Future<bool> completeCooking(Order order, SubItem subItem) async {
     try {
       await _mqttDataSource.publishOrderReady(order, subItem);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> notifyOrderCancelled(String orderNo) async {
+    try {
+      await _mqttDataSource.publishOrderCancelled(orderNo);
       return true;
     } catch (e) {
       return false;
