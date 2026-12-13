@@ -24,6 +24,13 @@ extension _FlowHubCubitPrinterExtension on FlowHubCubit {
 
     _isPrinting = true;
     final task = _pendingPrintJobs.removeAt(0);
+    // Tag the label so the printer's printed report can be matched to it.
+    _nextLabelId = _nextLabelId % 255 + 1;
+    final int labelId = _nextLabelId;
+    _inFlightPrintJob = task;
+    _inFlightLabelId = labelId;
+    _inFlightDropped = false;
+    _earlyPrintedLabelId = null;
 
     final orderIndex = state.orders.indexWhere((o) => o.orderNo == task.orderNo);
     final subItem = orderIndex != -1 && task.subItemIndex < state.orders[orderIndex].items.length
@@ -58,26 +65,92 @@ extension _FlowHubCubitPrinterExtension on FlowHubCubit {
         pixelRatio: 1.0,
         delay: const Duration(milliseconds: 100),
       );
-      (await _printLabel(captured)).fold(
+      // (await _printLabel(captured)).fold(
+      (await _printLabel((pngBytes: captured, labelId: labelId))).fold(
         (e) => Log.e('Printer', 'Print failed: ${e.message}'),
         (_) {
+          if (_inFlightDropped) {
+            // Released by hand while it was being sent — nothing to wait for.
+            Log.i('Printer', 'Label $labelId sent after being released — not waiting for it');
+            return;
+          }
+          // _awaitingDetachQueue.add((
+          //   orderNo: task.orderNo,
+          //   subItemIndex: task.subItemIndex,
+          //   sawAttached: false,
+          // ));
           _awaitingDetachQueue.add((
             orderNo: task.orderNo,
             subItemIndex: task.subItemIndex,
+            labelId: labelId,
+            printed: _earlyPrintedLabelId == labelId,
             sawAttached: false,
           ));
           // Queue is capped at length 1 by the gate above, so this print is
           // always the 0→1 transition — tell native to start forwarding
           // every poll tick until this job's DETACHED is resolved.
           unawaited(_setAwaitingDetach(true));
-          Log.d('Printer', 'Print complete — ${task.orderNo} $seq/$totSeq');
+          // Log.d('Printer', 'Print complete — ${task.orderNo} $seq/$totSeq');
+          Log.i('Printer', 'Label $labelId sent — ${task.orderNo} $seq/$totSeq');
         },
       );
     } catch (e) {
       Log.e('Printer', 'Print error: $e');
     } finally {
       _isPrinting = false;
+      final bool dropped = _inFlightDropped;
+      _inFlightPrintJob = null;
+      _inFlightDropped = false;
+      _earlyPrintedLabelId = null;
+      // A label released mid-send leaves nothing waiting: go on to the next.
+      if (dropped) {
+        unawaited(this._processPrintQueue());
+      }
     }
+  }
+
+  /// Manual fallback for a label whose removal was never detected: drops
+  /// [orderNo]'s label jobs — only [subItemIndex]'s when given — wherever
+  /// they are, then prints the next label.
+  /// 1. Waiting for removal ([_awaitingDetachQueue]) → removed; native stops
+  ///    the fast status reports when nothing is left waiting.
+  /// 2. Not printed yet ([_pendingPrintJobs]) → removed.
+  /// 3. Being sent right now → marked, so it is not waited for once sent.
+  /// 4. Starts the next queued label (no-op while another is still waiting).
+  void _dropLabelJobs(String orderNo, {int? subItemIndex, required String reason}) {
+    bool matches(String o, int i) =>
+        o == orderNo && (subItemIndex == null || i == subItemIndex);
+    final bool wasWaiting = _awaitingDetachQueue.isNotEmpty;
+    final List<int> released = <int>[
+      for (final job in _awaitingDetachQueue)
+        if (matches(job.orderNo, job.subItemIndex)) job.labelId,
+    ];
+    _awaitingDetachQueue.removeWhere((job) => matches(job.orderNo, job.subItemIndex));
+    final int queuedBefore = _pendingPrintJobs.length;
+    _pendingPrintJobs.removeWhere(
+      (ManufacturingQueueItem job) => matches(job.orderNo, job.subItemIndex),
+    );
+    final int queuedDropped = queuedBefore - _pendingPrintJobs.length;
+    final ManufacturingQueueItem? inFlight = _inFlightPrintJob;
+    final bool inFlightDropped = _isPrinting &&
+        inFlight != null &&
+        matches(inFlight.orderNo, inFlight.subItemIndex);
+    if (inFlightDropped) {
+      _inFlightDropped = true;
+    }
+    if (released.isNotEmpty || queuedDropped > 0 || inFlightDropped) {
+      final String target =
+          subItemIndex == null ? orderNo : '$orderNo #${subItemIndex + 1}';
+      Log.i(
+        'Printer',
+        'Labels of $target dropped ($reason): waiting $released, '
+            'queued $queuedDropped${inFlightDropped ? ', sending 1' : ''}',
+      );
+    }
+    if (wasWaiting && _awaitingDetachQueue.isEmpty) {
+      unawaited(_setAwaitingDetach(false));
+    }
+    unawaited(this._processPrintQueue());
   }
 
 }

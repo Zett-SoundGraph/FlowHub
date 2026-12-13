@@ -164,7 +164,8 @@ class PickupTableThemeScreen extends StatelessWidget {
                 Text(
                   'Tiles the ENTIRE table with dashed guide cells of the chosen '
                   'cup size (1/2/3), so you can place a real cup on any cell to '
-                  'check detection. Unlike Test Orders, a cell goes back to its '
+                  'check detection. Sample places just four groups (1, 2, '
+                  '2×2 and 2×3 cups) to check multi-cup shapes. Unlike Test Orders, a cell goes back to its '
                   'dashed guide (not away) once the cup is lifted — place and '
                   'remove as many times as you like.',
                   style: TextStyle(
@@ -206,6 +207,17 @@ class PickupTableThemeScreen extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+                SizedBox(height: 16 * scale),
+                // count 0 = the sample set: one 1-cup, one 2-cup (side by
+                // side), one 2×2 4-cup and one 2×3 6-cup group — see
+                // pickup_table's PickupTableCubit.fillGridSampleShapes.
+                _ActionButton(
+                  scale: scale,
+                  label: 'Fill Grid (Sample: 1 · 2 · 4 · 6 Cups)',
+                  tinted: true,
+                  enabled: !state.isSending,
+                  onTap: () => cubit.fillTestGrid(0),
                 ),
                 SizedBox(height: 16 * scale),
                 _ActionButton(

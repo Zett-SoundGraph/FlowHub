@@ -9,6 +9,7 @@ import 'package:flowhub/core/constants/flowhub_identity.dart';
 import 'package:flowhub/core/constants/local_subnet_resolver.dart';
 import 'package:flowhub/core/constants/network.dart';
 import 'package:flowhub/core/utils/log.dart';
+import 'package:flowhub/domain/entities/label_printer_event/label_printer_event.dart';
 
 /// Converts raw PNG bytes into ESC/POS raster byte sequence.
 /// 1. Decode PNG into an image object
@@ -63,16 +64,22 @@ List<int> encodeImageToEscPos(Uint8List pngBytes) {
 }
 
 abstract interface class IPrinterDataSource {
-  /// Emits true when a label is physically loaded in the printer (paper
-  /// sensor), false when removed — NOT connection status.
-  Stream<bool> get statusStream;
+  // /// Emits true when a label is physically loaded in the printer (paper
+  // /// sensor), false when removed — NOT connection status.
+  // Stream<bool> get statusStream;
+  /// Sensor / printed / fault events in the order native sent them — NOT
+  /// connection status (see [connectionStream]).
+  Stream<LabelPrinterEvent> get statusStream;
   /// Emits true on a successful connect (startup or a later manual
   /// [reconnect]), false once the native side gives up after repeated
   /// failed status-query attempts (e.g. the printer went to sleep or lost
   /// power) — there's no automatic retry after that; [reconnect] is the
   /// only way back to true.
   Stream<bool> get connectionStream;
-  Future<void> printLabel(Uint8List pngBytes);
+  // Future<void> printLabel(Uint8List pngBytes);
+  /// Prints [pngBytes] tagged with [labelId] (1–255) — see
+  /// [LabelPrintedEvent].
+  Future<void> printLabel(Uint8List pngBytes, int labelId);
   Future<void> printTest(List<String> menus);
   /// Manually retries connecting — the Device Management screen's "off"
   /// Label Printer row, tapped instead of waiting for whatever external
@@ -94,7 +101,9 @@ class PrinterDataSource implements IPrinterDataSource {
   static const _actionChannel = MethodChannel('com.sg.flowhub/printer_action');
 
   StreamSubscription? _statusSubscription;
-  final StreamController<bool> _statusController = StreamController<bool>.broadcast();
+  // final StreamController<bool> _statusController = StreamController<bool>.broadcast();
+  final StreamController<LabelPrinterEvent> _statusController =
+      StreamController<LabelPrinterEvent>.broadcast();
   final StreamController<bool> _connectionController = StreamController<bool>.broadcast();
 
   PrinterDataSource() {
@@ -128,19 +137,50 @@ class PrinterDataSource implements IPrinterDataSource {
     _listenToStatusChannel();
   }
 
-  /// Subscribes to the native printer status EventChannel, which carries two
-  /// unrelated kinds of events on the same channel:
-  /// 1. ATTACHED / DETACHED — the paper-sensor state (is a label loaded)
-  /// 2. CONNECTED / DISCONNECTED — the startup TCP connection attempt result
+  /// Subscribes to the native printer status EventChannel, which carries
+  /// these events on the same channel:
+  /// 1. ATTACHED / DETACHED — the Taken sensor at the paper exit (is a label
+  ///    sitting there). Native logs the raw bytes, so no log here: while a
+  ///    label awaits removal this arrives on every status packet.
+  /// 2. `PRINTED:<posId>:<labelId>:<remaining>` — the printer finished
+  ///    printing and cutting that label.
+  /// 3. `FAULT:<a,b,...>` — the active faults, empty when cleared.
+  /// 4. CONNECTED / DISCONNECTED — the startup TCP connection attempt result
   void _listenToStatusChannel() {
     _statusSubscription = _statusChannel.receiveBroadcastStream().listen(
       (event) {
+        if (event is String && event.startsWith('PRINTED:')) {
+          final List<String> parts = event.split(':');
+          final int? labelId = parts.length > 2 ? int.tryParse(parts[2]) : null;
+          final int remaining =
+              parts.length > 3 ? int.tryParse(parts[3]) ?? 0 : 0;
+          Log.i(_tag, 'Printed: label $labelId (remaining $remaining)');
+          if (labelId != null) {
+            _statusController.add(
+              LabelPrintedEvent(labelId: labelId, remaining: remaining),
+            );
+          }
+          return;
+        }
+        if (event is String && event.startsWith('FAULT:')) {
+          final String list = event.substring('FAULT:'.length);
+          final List<String> faults =
+              list.isEmpty ? const <String>[] : list.split(',');
+          if (faults.isEmpty) {
+            Log.i(_tag, 'Faults cleared');
+          } else {
+            Log.w(_tag, 'Faults: ${faults.join(', ')}');
+          }
+          _statusController.add(LabelPrinterFaultEvent(faults: faults));
+          return;
+        }
         switch (event) {
           case 'ATTACHED':
           case 'DETACHED':
             final bool attached = event == 'ATTACHED';
-            Log.d(_tag, 'Status: $event');
-            _statusController.add(attached);
+            // Log.d(_tag, 'Status: $event');
+            // _statusController.add(attached);
+            _statusController.add(LabelSensorEvent(attached: attached));
           case 'CONNECTED':
           case 'DISCONNECTED':
             final bool connected = event == 'CONNECTED';
@@ -156,7 +196,8 @@ class PrinterDataSource implements IPrinterDataSource {
   }
 
   @override
-  Stream<bool> get statusStream => _statusController.stream;
+  // Stream<bool> get statusStream => _statusController.stream;
+  Stream<LabelPrinterEvent> get statusStream => _statusController.stream;
 
   @override
   Stream<bool> get connectionStream => _connectionController.stream;
@@ -165,7 +206,8 @@ class PrinterDataSource implements IPrinterDataSource {
   /// 1. Run [encodeImageToEscPos] on a background isolate via [compute]
   /// 2. Invoke native 'printImageLabel' method with the encoded bytes
   @override
-  Future<void> printLabel(Uint8List pngBytes) async {
+  // Future<void> printLabel(Uint8List pngBytes) async {
+  Future<void> printLabel(Uint8List pngBytes, int labelId) async {
     final totalWatch = Stopwatch()..start();
 
     final step23 = Stopwatch()..start();
@@ -173,7 +215,11 @@ class PrinterDataSource implements IPrinterDataSource {
     Log.d(_tag, 'Raster encoding: ${step23.elapsedMilliseconds}ms');
 
     final step4 = Stopwatch()..start();
-    await _actionChannel.invokeMethod('printImageLabel', Uint8List.fromList(bytes));
+    // await _actionChannel.invokeMethod('printImageLabel', Uint8List.fromList(bytes));
+    await _actionChannel.invokeMethod('printImageLabel', <String, Object>{
+      'bytes': Uint8List.fromList(bytes),
+      'labelId': labelId,
+    });
     Log.d(_tag, 'Native transfer: ${step4.elapsedMilliseconds}ms');
     Log.i(_tag, 'Total elapsed: ${totalWatch.elapsedMilliseconds}ms');
   }

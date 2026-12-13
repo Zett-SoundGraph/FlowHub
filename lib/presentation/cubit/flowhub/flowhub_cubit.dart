@@ -281,7 +281,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   _pickupCompleteSubscription;
   StreamSubscription<Order>? _kioskOrderSubscription;
   StreamSubscription<ExtractionProgress>? _machineProgressSubscription;
-  StreamSubscription<bool>? _printerStatusSubscription;
+  // StreamSubscription<bool>? _printerStatusSubscription;
+  StreamSubscription<LabelPrinterEvent>? _printerStatusSubscription;
   StreamSubscription<bool>? _printerConnectionSubscription;
   StreamSubscription<bool>? _cayeConnectionSubscription;
   StreamSubscription<bool>? _nudofOnlineSubscription;
@@ -368,7 +369,34 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// doesn't mean "peeled off", it just means the label hasn't physically
   /// reached the sensor yet (print/cut still in flight), so it must be
   /// ignored rather than resolving the job early. See [_handlePrinterStatus].
-  final List<({String orderNo, int subItemIndex, bool sawAttached})> _awaitingDetachQueue = [];
+  // final List<({String orderNo, int subItemIndex, bool sawAttached})> _awaitingDetachQueue = [];
+  ///
+  /// [labelId] tags the label at the printer (1–255, see [_nextLabelId]);
+  /// [printed] flips true when the printer reports that label cut
+  /// ([LabelPrintedEvent]). Once the printer has sent any such report
+  /// ([_receiptIdSupported]), removal is judged only from sensor states
+  /// AFTER [printed] — see [_handlePrinterStatus].
+  final List<_LabelJob> _awaitingDetachQueue = [];
+
+  /// Last label id handed to the printer; cycles 1–255.
+  int _nextLabelId = 0;
+
+  /// True once the printer has answered any label with a printed report —
+  /// until then the old ATTACHED→DETACHED rule stays in charge.
+  bool _receiptIdSupported = false;
+
+  /// The job being captured/sent right now (between [_processPrintQueue]
+  /// starting it and the print call returning) and its label id.
+  ManufacturingQueueItem? _inFlightPrintJob;
+  int _inFlightLabelId = 0;
+
+  /// Set when [_dropLabelJobs] drops [_inFlightPrintJob]: once sent, it is
+  /// not put in [_awaitingDetachQueue].
+  bool _inFlightDropped = false;
+
+  /// A printed report that arrived before its job reached
+  /// [_awaitingDetachQueue] (only possible for the in-flight label).
+  int? _earlyPrintedLabelId;
 
   /// Recomputes every active estimated-time gauge phase (see SubItem's
   /// phase-tracking fields) and re-emits — the Caye machine's own real
@@ -635,7 +663,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       this._handleMachineProgress,
     );
     _printerStatusSubscription = _observePrinterStatus().listen(
-      _handlePrinterStatus,
+      // _handlePrinterStatus,
+      _handlePrinterEvent,
     );
     _printerConnectionSubscription = _observePrinterConnection().listen(
       (connected) => emit(state.copyWith(isPrinterConnected: connected)),
@@ -775,9 +804,37 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       Log.e('FlowHub', 'Order restore failed: $e');
       return const <Order>[];
     });
+    // The daily rollover only runs if the app is up at midnight. When the
+    // device was off then (e.g. the battery ran out), drop the orders
+    // received before today here instead, so the board starts the day
+    // empty and today's restarted kiosk numbers don't collide with
+    // yesterday's (a same-number order is ignored as a duplicate).
+    final DateTime now = DateTime.now();
+    final DateTime todayStart = DateTime(now.year, now.month, now.day);
+    final List<Order> todays = orders
+        .where(
+          (Order o) =>
+              o.receivedAt == null || !o.receivedAt!.isBefore(todayStart),
+        )
+        .toList();
+    if (todays.length != orders.length) {
+      Log.i(
+        'FlowHub',
+        'Dropped ${orders.length - todays.length} order(s) from before '
+            'today (missed daily rollover)',
+      );
+      // Takes the dropped orders off the stored board (live = 0), same as
+      // the rollover's clearLive; their sync rows are kept.
+      await _orderStore.save(todays).catchError((Object e) {
+        Log.e('FlowHub', 'Stale order cleanup failed: $e');
+      });
+    }
     _liveOrdersRestored = true;
-    if (orders.isNotEmpty) {
-      emit(state.copyWith(orders: orders));
+    // if (orders.isNotEmpty) {
+    //   emit(state.copyWith(orders: orders));
+    // }
+    if (todays.isNotEmpty) {
+      emit(state.copyWith(orders: todays));
     }
     // await _clearLiveOrdersSnapshot(null);
   }
@@ -1236,6 +1293,58 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     Log.d('FlowHub', 'Pickup complete — order ${event.orderNo} moved to DONE');
   }
 
+  /// Routes one label printer event, in arrival order.
+  void _handlePrinterEvent(LabelPrinterEvent event) {
+    switch (event) {
+      case LabelSensorEvent(:final bool attached):
+        _handlePrinterStatus(attached);
+      case LabelPrintedEvent():
+        _handleLabelPrinted(event);
+      case LabelPrinterFaultEvent():
+        // Logged by the data source; nothing to resolve here. A label that
+        // never prints gets no printed report, so it is never taken as
+        // removed — the manual BREW move releases it.
+        break;
+    }
+  }
+
+  /// The printer finished printing and cutting [event]'s label.
+  /// 1. The first report switches removal to the printed-based rule
+  ///    ([_receiptIdSupported]).
+  /// 2. It must be the head job's label: marks it printed, and resets
+  ///    sawAttached so only states from now on count.
+  /// 3. The in-flight label (print call not returned yet) is remembered in
+  ///    [_earlyPrintedLabelId]; any other id (e.g. a label released by
+  ///    hand) is ignored.
+  void _handleLabelPrinted(LabelPrintedEvent event) {
+    if (!_receiptIdSupported) {
+      _receiptIdSupported = true;
+      Log.i('Printer', 'Printer reports printed labels — removal now waits for it');
+    }
+    final int index =
+        _awaitingDetachQueue.indexWhere((_LabelJob j) => j.labelId == event.labelId);
+    if (index == 0) {
+      final _LabelJob front = _awaitingDetachQueue.first;
+      _awaitingDetachQueue[0] = front.copyWith(printed: true, sawAttached: false);
+      Log.i(
+        'Printer',
+        'Label ${event.labelId} printed (${front.orderNo} #${front.subItemIndex + 1}) '
+            '— waiting for removal',
+      );
+      return;
+    }
+    if (_isPrinting && _inFlightLabelId == event.labelId) {
+      _earlyPrintedLabelId = event.labelId;
+      Log.i('Printer', 'Label ${event.labelId} printed before its print call returned');
+      return;
+    }
+    Log.w(
+      'Printer',
+      'Printed report for label ${event.labelId} ignored '
+          '(${index == -1 ? 'not waiting — released or unknown' : 'not at the head'})',
+    );
+  }
+
   /// Updates label-attached state from the printer status stream, and — once
   /// a real ATTACHED→DETACHED sequence is observed for the head of
   /// [_awaitingDetachQueue] — starts BREW for that print job (FIFO, since the
@@ -1267,23 +1376,51 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// repeated ticks don't spam broadcasts; the queue-resolution check below
   /// runs every tick regardless. Native goes back to edge-only reporting
   /// (below the noise floor) as soon as the queue empties again.
+  ///
+  /// With printed reports ([_receiptIdSupported]) the rule is instead:
+  /// 1. Sensor states before the head label's [LabelPrintedEvent] are
+  ///    ignored (the label is still printing).
+  /// 2. After it: ATTACHED = the label is waiting at the exit; the next
+  ///    DETACHED = removed.
+  /// 3. DETACHED as the first state after it = already taken — peeled right
+  ///    at the cut, or held while printing and pulled at the cut — the case
+  ///    the old rule never resolved, since no ATTACHED was ever seen.
   void _handlePrinterStatus(bool attached) {
     if (attached != state.isLabelAttached) {
       emit(state.copyWith(isLabelAttached: attached));
     }
     if (_awaitingDetachQueue.isEmpty) return;
     final front = _awaitingDetachQueue.first;
-    if (attached) {
-      if (!front.sawAttached) {
-        _awaitingDetachQueue[0] = (
-          orderNo: front.orderNo,
-          subItemIndex: front.subItemIndex,
-          sawAttached: true,
-        );
+    if (_receiptIdSupported) {
+      if (!front.printed) return;
+      if (attached) {
+        if (!front.sawAttached) {
+          _awaitingDetachQueue[0] = front.copyWith(sawAttached: true);
+          Log.d('Printer', 'Label ${front.labelId} waiting at the exit');
+        }
+        return;
       }
-      return;
+      Log.i(
+        'Printer',
+        front.sawAttached
+            ? 'Label ${front.labelId} removed (${front.orderNo} #${front.subItemIndex + 1})'
+            : 'Label ${front.labelId} taken at the cut — never seen at the exit '
+                '(${front.orderNo} #${front.subItemIndex + 1})',
+      );
+    } else {
+      if (attached) {
+        if (!front.sawAttached) {
+          // _awaitingDetachQueue[0] = (
+          //   orderNo: front.orderNo,
+          //   subItemIndex: front.subItemIndex,
+          //   sawAttached: true,
+          // );
+          _awaitingDetachQueue[0] = front.copyWith(sawAttached: true);
+        }
+        return;
+      }
+      if (!front.sawAttached) return; // Never actually attached yet — not a real peel, ignore.
     }
-    if (!front.sawAttached) return; // Never actually attached yet — not a real peel, ignore.
     final job = _awaitingDetachQueue.removeAt(0);
     if (_awaitingDetachQueue.isEmpty) {
       unawaited(_setAwaitingDetach(false));
@@ -1632,6 +1769,12 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       _advanceOneSubItem(order, i, order.items[i].tab, targetTab);
     }
     Log.d('FlowHub', 'Order $orderNo manually moved to ${targetTab.name}');
+    // Moved forward out of NEW by hand: its labels may not all be out, but
+    // none are needed now — drop them all and print the next order's. A
+    // label can still be printed per cup from the expanded panel.
+    if (order.currentTab == OrderTab.newOrder && targetTab.index > OrderTab.newOrder.index) {
+      this._dropLabelJobs(orderNo, reason: 'order moved to ${targetTab.name} by hand');
+    }
   }
 
   /// The field-set a sub-item needs to genuinely be classified as
@@ -1728,6 +1871,15 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     if (fromIndex == cycle.length - 1) return; // Done — nothing further to advance to.
     final nextTab = cycle[fromIndex + 1];
     _advanceOneSubItem(order, subItemIndex, fromTab, nextTab);
+    // NEW→BREW by hand = its label came out but its removal was missed:
+    // release it and print the next label.
+    if (fromTab == OrderTab.newOrder) {
+      this._dropLabelJobs(
+        orderNo,
+        subItemIndex: subItemIndex,
+        reason: 'cup moved to ${nextTab.name} by hand',
+      );
+    }
   }
 
   /// Moves [order]'s sub-item at [subItemIndex] from [fromTab] to [toTab] —
@@ -2238,4 +2390,24 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     _disconnectOrderSocket();
     return super.close();
   }
+}
+
+/// A printed label waiting to be removed — see
+/// [FlowHubCubit._awaitingDetachQueue].
+typedef _LabelJob = ({
+  String orderNo,
+  int subItemIndex,
+  int labelId,
+  bool printed,
+  bool sawAttached,
+});
+
+extension on _LabelJob {
+  _LabelJob copyWith({bool? printed, bool? sawAttached}) => (
+    orderNo: orderNo,
+    subItemIndex: subItemIndex,
+    labelId: labelId,
+    printed: printed ?? this.printed,
+    sawAttached: sawAttached ?? this.sawAttached,
+  );
 }
