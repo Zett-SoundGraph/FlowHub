@@ -20,3 +20,4 @@ export 'sync/follower_sync_request.dart';
 export 'sync/done_orders_message.dart';
 export 'sync/done_sync_keys.dart';
 export 'device/index.dart';
+export 'label_printer_event/label_printer_event.dart';

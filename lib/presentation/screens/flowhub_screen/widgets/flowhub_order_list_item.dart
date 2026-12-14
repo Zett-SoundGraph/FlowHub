@@ -564,9 +564,9 @@ class _ImageBadge extends StatelessWidget {
 }
 
 /// Menu breakdown panel shown below an expanded order row
-/// (figmaImage/4_orderSpread-*.png). Per-item elapsed time reuses the
-/// order-level [elapsed] — [SubItem] has no per-item timestamp of its own —
-/// and the option tags are a structural placeholder derived only from the
+/// (figmaImage/4_orderSpread-*.png). Each cup shows its own time from its
+/// own stage timestamps (see [_itemTime]); [elapsed] is the order-level
+/// time. The option tags are a structural placeholder derived only from the
 /// menu name, since customization data (ice/hot, size, shots, flavors) isn't
 /// modeled anywhere yet. Food sub-items aren't rendered: [Order.items] only
 /// ever contains drink entries today (foodCount is a bare count with no
@@ -591,8 +591,45 @@ class _OrderExpandPanel extends StatelessWidget {
     required this.onCompleteCooking,
   });
 
+  /// This cup's time, counted from when it entered its own stage — the
+  /// same times the order sync sends (see SubItemSyncMapper.toSyncItem):
+  /// - NEW: since the order arrived ([Order.receivedAt]).
+  /// - BREW: since its label was detached ([SubItem.brewStartedAt]).
+  /// - CALL: since brewing completed ([SubItem.brewCompletedAt]).
+  /// - DONE: frozen at order-to-complete (receivedAt → brewCompletedAt, or
+  ///   the order's pickup time when the cup never went through CALL).
+  /// A cancelled order freezes its unfinished cups at [Order.cancelledAt].
+  /// Only a running time past [kDelayThreshold] is delayed, like the order.
+  static ({Duration elapsed, bool delayed}) _itemTime(
+    Order order,
+    SubItem item,
+    DateTime now,
+  ) {
+    final DateTime received = order.receivedAt ?? now;
+    final OrderTab itemTab = item.tab;
+    final bool running = itemTab != OrderTab.done && !order.isCancelled;
+    final DateTime start = switch (itemTab) {
+      OrderTab.newOrder => received,
+      OrderTab.brew => item.brewStartedAt ?? received,
+      OrderTab.call => item.brewCompletedAt ?? received,
+      OrderTab.done => received,
+    };
+    final DateTime end = itemTab == OrderTab.done
+        ? (item.brewCompletedAt ?? order.stateEnteredAt ?? now)
+        : (order.cancelledAt ?? now);
+    final Duration diff = end.difference(start);
+    final Duration elapsed = diff.isNegative ? Duration.zero : diff;
+    return (
+      elapsed: elapsed,
+      delayed: running && elapsed >= kDelayThreshold,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Rebuilt every second with the order row (its StreamBuilder), so the
+    // per-cup times count up live.
+    final DateTime now = DateTime.now();
     return Container(
       // Card content is 1232 wide (screen 1280 minus the list's 24+24
       // padding); a 20 margin on each side lands the panel at exactly 1192.
@@ -614,6 +651,7 @@ class _OrderExpandPanel extends StatelessWidget {
               subItemIndex: i,
               subItem: order.items[i],
               cancelled: order.isCancelled,
+              itemTime: _itemTime(order, order.items[i], now),
               onPrint: () => onPrintItem(i),
             ),
           ],
@@ -631,6 +669,8 @@ class _OrderItemRow extends StatelessWidget {
   final SubItem subItem;
   // The order was cancelled: the pill reads "Canceled" and stops cycling.
   final bool cancelled;
+  // This cup's own time and delay (see _OrderExpandPanel._itemTime).
+  final ({Duration elapsed, bool delayed}) itemTime;
   final VoidCallback onPrint;
 
   const _OrderItemRow({
@@ -640,6 +680,7 @@ class _OrderItemRow extends StatelessWidget {
     required this.subItemIndex,
     required this.subItem,
     required this.cancelled,
+    required this.itemTime,
     required this.onPrint,
   });
 
@@ -664,6 +705,11 @@ class _OrderItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A store without any Flow Light (WLED) online never shows the tag.
+    final bool flowLightOnline = context.select<FlowHubCubit, bool>(
+      (FlowHubCubit cubit) =>
+          cubit.state.isNudofWledOnline || cubit.state.isCayeWledOnline,
+    );
     const circleLeft = 24.0;
     const circleSize = 48.0;
     const iconSize = 56.0;
@@ -739,7 +785,10 @@ class _OrderItemRow extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (subItem.tab == OrderTab.brew && subItem.ledColorHex != null) ...[
+                        // if (subItem.tab == OrderTab.brew && subItem.ledColorHex != null) ...[
+                        if (flowLightOnline &&
+                            subItem.tab == OrderTab.brew &&
+                            subItem.ledColorHex != null) ...[
                           SizedBox(width: 12 * scale),
                           _FlowLightTag(scale: scale, colorHex: subItem.ledColorHex!),
                         ],
@@ -768,7 +817,12 @@ class _OrderItemRow extends StatelessWidget {
                   Positioned(
                     right: elapsedRight * scale,
                     top: (_row1Center - 28) * scale,
-                    child: _ElapsedChip(scale: scale),
+                    // child: _ElapsedChip(scale: scale),
+                    child: _ElapsedChip(
+                      scale: scale,
+                      elapsed: itemTime.elapsed,
+                      delayed: itemTime.delayed,
+                    ),
                   ),
                   Positioned(
                     right: 24 * scale,
@@ -1137,12 +1191,21 @@ class _BrewPill extends StatelessWidget {
   }
 }
 
-/// Static "00:00" for now — the per-tab elapsed-time design for this pill
-/// needs to be reconfirmed before wiring it to anything real.
+// /// Static "00:00" for now — the per-tab elapsed-time design for this pill
+// /// needs to be reconfirmed before wiring it to anything real.
+/// One cup's time as `mm:ss` (see _OrderExpandPanel._itemTime). Delayed
+/// uses the order header's red pill with white text.
 class _ElapsedChip extends StatelessWidget {
   final double scale;
+  final Duration elapsed;
+  final bool delayed;
 
-  const _ElapsedChip({required this.scale});
+  // const _ElapsedChip({required this.scale});
+  const _ElapsedChip({
+    required this.scale,
+    required this.elapsed,
+    required this.delayed,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1155,11 +1218,14 @@ class _ElapsedChip extends StatelessWidget {
         vertical: 5 * scale,
       ),
       decoration: BoxDecoration(
-        color: const Color(0x0A1A1C1E),
+        // color: const Color(0x0A1A1C1E),
+        color: delayed ? const Color(0xFFE93C3C) : const Color(0x0A1A1C1E),
         borderRadius: BorderRadius.circular(28 * scale),
       ),
       child: Text(
-        '00:00',
+        // '00:00',
+        '${elapsed.inMinutes.toString().padLeft(2, '0')}:'
+        '${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}',
         textAlign: TextAlign.center,
         style: TextStyle(
           fontFamily: flowhubFontFamily,
@@ -1168,7 +1234,8 @@ class _ElapsedChip extends StatelessWidget {
           height: 40 / 32,
           letterSpacing: 0.32 * scale,
           fontFeatures: const [FontFeature.tabularFigures()],
-          color: const Color(0x421A1C1E),
+          // color: const Color(0x421A1C1E),
+          color: delayed ? Colors.white : const Color(0x421A1C1E),
         ),
       ),
     );

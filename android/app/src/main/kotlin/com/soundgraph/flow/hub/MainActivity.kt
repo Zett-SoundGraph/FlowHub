@@ -24,7 +24,9 @@ class MainActivity : FlutterActivity() {
     private val handler = Handler(Looper.getMainLooper())
 
     private var networkService: NetworkService? = null
-    private var isMonitoring = false
+    // private var isMonitoring = false
+    // Read by the status thread, written from the main thread.
+    @Volatile private var isMonitoring = false
     // Set by Flutter (setPrinterIp) before it ever starts listening for
     // status — see PrinterDataSource._initAndListen, which waits for
     // LocalSubnetResolver to confirm this site's real subnet first. This
@@ -34,13 +36,32 @@ class MainActivity : FlutterActivity() {
     private var consecutiveStatusFailures = 0
     private val maxConsecutiveStatusFailures = 3
 
+    // --- Label status stream (SRP-S200 command manual p.134-140) ---
+    // Every write to the label printer goes through this lock, so the status
+    // thread's ASB command can never land in the middle of a label's bytes.
+    private val printerWriteLock = Any()
+    // Bytes received but not yet parsed into a whole packet (status thread only).
+    private val rxPending = ArrayList<Byte>()
+    // Last fault list sent to Flutter (null = nothing sent since connecting).
+    private var lastFaultKey: String? = null
+    // Raw bytes are logged while a label awaits removal and this long after
+    // a label is sent, so a test print shows every packet.
+    @Volatile private var lastLabelSentAt = 0L
+    private val rawLogWindowMs = 15000L
+    // Printer silent this long → treated as disconnected (was 3 polls x 500ms).
+    // The printer sends no status while printing (~0.9-1.1s seen for a short
+    // label), so a long label needs more headroom than 1.5s.
+    // private val silentDisconnectMs = 1500L
+    private val silentDisconnectMs = 3000L
+
     // Set by Flutter (setAwaitingDetach) while a printed label is sitting in
     // KdsCubit's _awaitingDetachQueue waiting to be peeled off. Only while
     // this is true do we forward every poll tick's raw status instead of
     // just edge changes — see checkPrinterStatusLoop. Idle the rest of the
     // time (no order pending), so this doesn't spam the platform channel or
     // logs all day for no reason.
-    private var awaitingDetach = false
+    // private var awaitingDetach = false
+    @Volatile private var awaitingDetach = false
 
     // SRP-350plus receipt printer — a second, independent Bixolon device
     // from the SRP-S200 label printer above. Deliberately its own
@@ -91,14 +112,23 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "printImageLabel" -> {
-                        val imageBytes = call.arguments as? ByteArray
+                        // val imageBytes = call.arguments as? ByteArray
+                        // Flutter sends {bytes, labelId}; a bare ByteArray
+                        // (no label id) is still accepted.
+                        val args = call.arguments
+                        val imageBytes = when (args) {
+                            is Map<*, *> -> args["bytes"] as? ByteArray
+                            else -> args as? ByteArray
+                        }
+                        val labelId = ((args as? Map<*, *>)?.get("labelId") as? Number)?.toInt() ?: 0
                         if (imageBytes == null) {
                             result.error("ARG_ERR", "이미지 데이터가 없습니다.", null)
                             return@setMethodCallHandler
                         }
                         val startTime = System.currentTimeMillis()
                         Log.d("FLOWHUB_SPEED", "⏱️ [이미지] 출력 시작 (데이터 크기: ${imageBytes.size} bytes)")
-                        sendImagePrint(imageBytes) { success, error ->
+                        // sendImagePrint(imageBytes) { success, error ->
+                        sendImagePrint(imageBytes, labelId) { success, error ->
                             if (success) {
                                 Log.d("FLOWHUB_SPEED", "⏱️ [이미지] 데이터 전송 완료: ${System.currentTimeMillis() - startTime}ms")
                                 result.success(true)
@@ -205,7 +235,14 @@ class MainActivity : FlutterActivity() {
     // come (no label was ever physically printed), permanently stuck at the
     // front of that FIFO queue and misattributing every later label's real
     // DETACHED event to it.
-    private fun sendImagePrint(imageBytes: ByteArray, callback: (Boolean, String?) -> Unit) {
+    //
+    // [labelId] 1-255 adds the SRP-S200 Receipt ID command (BS FS TAKEN,
+    // manual p.138): once this label is cut the printer answers
+    // 5F 54 4B n m ..., which the status thread reports as PRINTED. It goes
+    // right before the feed+cut, after the image's own ESC @ (which could
+    // reset it), since the printer counts a receipt by its cut command.
+    // private fun sendImagePrint(imageBytes: ByteArray, callback: (Boolean, String?) -> Unit) {
+    private fun sendImagePrint(imageBytes: ByteArray, labelId: Int, callback: (Boolean, String?) -> Unit) {
         if (networkService == null || !isMonitoring) {
             callback(false, "프린터가 연결되어 있지 않습니다.")
             return
@@ -225,10 +262,19 @@ class MainActivity : FlutterActivity() {
                 combined.addAll(byteArrayOf(0x1D, 0x4C, nL, nH).toList())
                 // 이미지 데이터
                 combined.addAll(imageBytes.toList())
+                // Receipt ID (BS FS T A K E N n m): n = 1, m = labelId
+                if (labelId in 1..255) {
+                    combined.addAll(byteArrayOf(0x08, 0x1C, 0x54, 0x41, 0x4B, 0x45, 0x4E, 0x01, labelId.toByte()).toList())
+                }
                 // 피딩 4줄 + 즉시 커팅
                 combined.addAll(byteArrayOf(0x1B, 0x64, 0x04).toList())
                 combined.addAll(byteArrayOf(0x1D, 0x56, 0x01).toList())
-                val writeResult = networkService?.write(combined.toByteArray()) ?: -1
+                // val writeResult = networkService?.write(combined.toByteArray()) ?: -1
+                lastLabelSentAt = System.currentTimeMillis()
+                Log.d(PRINTER_TAG, "label $labelId sent (${combined.size} bytes)")
+                val writeResult = synchronized(printerWriteLock) {
+                    networkService?.write(combined.toByteArray()) ?: -1
+                }
                 handler.post {
                     if (writeResult == 0) {
                         callback(true, null)
@@ -276,7 +322,8 @@ class MainActivity : FlutterActivity() {
 
                 output.addAll(byteArrayOf(0x1B, 0x64, 0x08).toList())
                 output.addAll(byteArrayOf(0x1D, 0x56, 0x42, 0x00).toList())
-                networkService?.write(output.toByteArray())
+                // networkService?.write(output.toByteArray())
+                synchronized(printerWriteLock) { networkService?.write(output.toByteArray()) }
             }.start()
             true
         } catch (e: Exception) { false }
@@ -402,7 +449,8 @@ class MainActivity : FlutterActivity() {
 
             if (connected) {
                 handler.post { statusSink?.success("CONNECTED") }
-                checkPrinterStatusLoop()
+                // checkPrinterStatusLoop()
+                runStatusLoop()
             } else {
                 Log.e("FLOWHUB_DEBUG", "❌ 프린터 연결 최종 실패 (총 ${maxRetries}회 시도)")
                 handler.post { statusSink?.success("DISCONNECTED") }
@@ -416,55 +464,118 @@ class MainActivity : FlutterActivity() {
         Thread { networkService?.disconnect() }.start()
     }
 
-    private fun checkPrinterStatusLoop() {
-        if (!isMonitoring) return
+    // private fun checkPrinterStatusLoop() {
+    //     if (!isMonitoring) return
+    //
+    //     val asbr = byteArrayOf(0x08.toByte(), 0x1c.toByte(), 0x1d.toByte(), 0x61.toByte(), 0xff.toByte())
+    //     var succeeded = false
+    //
+    //     try {
+    //         networkService?.write(asbr)
+    //         val response = networkService?.read(200)
+    //         if (response != null && response.size >= 3) {
+    //             succeeded = true
+    //             // 3번째 바이트(index 2)의 0x80 비트: 1 = 라벨 있음, 0 = 라벨 없음
+    //             val isPaperPresent = (response[2].toInt() and 0x80) == 0x80
+    //             val currentStatus = if (isPaperPresent) "ATTACHED" else "DETACHED"
+    //             val changed = currentStatus != lastStatus
+    //             if (changed) {
+    //                 Log.d("FLOWHUB_DEBUG", "🔔 상태 변경 감지: $currentStatus")
+    //             }
+    //             lastStatus = currentStatus
+    //             // 평소(awaitingDetach=false)엔 예전처럼 값이 바뀔 때만 전송 —
+    //             // 큐에 아무 것도 안 걸려있는데 매 폴링마다 보내면 하루종일
+    //             // 채널/로그만 스팸이 된다. 라벨 하나가 실제로 탈부착 대기 중일
+    //             // 때(awaitingDetach=true)만 매 폴링 결과를 그대로 흘려보내서,
+    //             // edge를 놓쳐도 바로 다음 폴링에서 실제 현재 상태로 자체 복구되게
+    //             // 한다 — Flutter 쪽에서 대기 중인 job이 있을 때만 이 플래그를 켠다.
+    //             if (changed || awaitingDetach) {
+    //                 handler.post {
+    //                     statusSink?.success(currentStatus)
+    //                 }
+    //             }
+    //         } else {
+    //             Log.w("FLOWHUB_DEBUG", "⚠️ 프린터 상태 응답 없음/짧음")
+    //         }
+    //     } catch (e: Exception) {
+    //         Log.w("FLOWHUB_DEBUG", "⚠️ 프린터 상태 조회 실패: ${e.message}")
+    //     }
+    //
+    //     if (succeeded) {
+    //         consecutiveStatusFailures = 0
+    //     } else {
+    //         consecutiveStatusFailures++
+    //         if (consecutiveStatusFailures >= maxConsecutiveStatusFailures) {
+    //             // 절전모드/전원 차단 등으로 프린터가 더 이상 실제 상태 조회에
+    //             // 응답하지 않는 것으로 판단 — 연속 3회(약 1.5초)까지는 일시적
+    //             // 통신 지연으로 보고 넘기지만, 그 이상은 연결이 끊긴 것으로
+    //             // 취급해 Flutter 쪽에 DISCONNECTED를 알려준다 (그동안은 최초
+    //             // 연결 성공 시 보낸 CONNECTED 신호가 끊김 여부와 무관하게
+    //             // 화면에 그대로 남아있었다).
+    //             Log.e("FLOWHUB_DEBUG", "❌ 프린터 응답 없음 ${consecutiveStatusFailures}회 연속 — 연결 끊김으로 판단")
+    //             isMonitoring = false
+    //             lastStatus = null
+    //             consecutiveStatusFailures = 0
+    //             networkService?.disconnect()
+    //             networkService = null
+    //             handler.post { statusSink?.success("DISCONNECTED") }
+    //             return
+    //         }
+    //     }
+    //
+    //     handler.postDelayed({ checkPrinterStatusLoop() }, 500)
+    // }
 
-        val asbr = byteArrayOf(0x08.toByte(), 0x1c.toByte(), 0x1d.toByte(), 0x61.toByte(), 0xff.toByte())
-        var succeeded = false
+    // Old polling loop above: it re-sent the Real-time ASB enable every 500ms
+    // on the main thread and read only byte [2] of whatever had piled up —
+    // read() returns every buffered byte, so that was the OLDEST packet, not
+    // the current state.
 
-        try {
-            networkService?.write(asbr)
-            val response = networkService?.read(200)
-            if (response != null && response.size >= 3) {
-                succeeded = true
-                // 3번째 바이트(index 2)의 0x80 비트: 1 = 라벨 있음, 0 = 라벨 없음
-                val isPaperPresent = (response[2].toInt() and 0x80) == 0x80
-                val currentStatus = if (isPaperPresent) "ATTACHED" else "DETACHED"
-                val changed = currentStatus != lastStatus
-                if (changed) {
-                    Log.d("FLOWHUB_DEBUG", "🔔 상태 변경 감지: $currentStatus")
+    /**
+     * Label printer status thread (runs on the connect thread, never main).
+     * 1. Sends Real-time ASB enable (08 1C 1D 61 FF) every cycle: the label's
+     *    own ESC @ turns ASB off again, and each enable answers at once.
+     *    Cycle = 150ms while a label awaits removal, 500ms otherwise.
+     * 2. Reads everything that arrives and splits it into packets —
+     *    4-byte status (ASB) and 9-byte Receipt ID responses — so every
+     *    packet is handled in order and the latest one wins.
+     * 3. Nothing received for [silentDisconnectMs] → DISCONNECTED, as before.
+     */
+    private fun runStatusLoop() {
+        val asbEnable = byteArrayOf(0x08, 0x1C, 0x1D, 0x61, 0xFF.toByte())
+        rxPending.clear()
+        lastStatus = null
+        lastFaultKey = null
+        var lastRxAt = System.currentTimeMillis()
+        Log.d(PRINTER_TAG, "status thread started")
+        while (isMonitoring) {
+            val cycleMs = if (awaitingDetach) 150L else 500L
+            val cycleStart = System.currentTimeMillis()
+            try {
+                val writeResult = synchronized(printerWriteLock) {
+                    networkService?.write(asbEnable) ?: -1
                 }
-                lastStatus = currentStatus
-                // 평소(awaitingDetach=false)엔 예전처럼 값이 바뀔 때만 전송 —
-                // 큐에 아무 것도 안 걸려있는데 매 폴링마다 보내면 하루종일
-                // 채널/로그만 스팸이 된다. 라벨 하나가 실제로 탈부착 대기 중일
-                // 때(awaitingDetach=true)만 매 폴링 결과를 그대로 흘려보내서,
-                // edge를 놓쳐도 바로 다음 폴링에서 실제 현재 상태로 자체 복구되게
-                // 한다 — Flutter 쪽에서 대기 중인 job이 있을 때만 이 플래그를 켠다.
-                if (changed || awaitingDetach) {
-                    handler.post {
-                        statusSink?.success(currentStatus)
+                if (writeResult != 0) {
+                    Log.w(PRINTER_TAG, "ASB enable write failed ($writeResult)")
+                }
+                while (isMonitoring) {
+                    val left = cycleMs - (System.currentTimeMillis() - cycleStart)
+                    if (left <= 0) break
+                    val data = networkService?.read(left.toInt().coerceAtLeast(50))
+                    if (data != null && data.isNotEmpty()) {
+                        lastRxAt = System.currentTimeMillis()
+                        if (rawLogging()) {
+                            Log.d(PRINTER_TAG, "RX ${hex(data)}")
+                        }
+                        parseIncoming(data)
                     }
                 }
-            } else {
-                Log.w("FLOWHUB_DEBUG", "⚠️ 프린터 상태 응답 없음/짧음")
+            } catch (e: Exception) {
+                Log.w(PRINTER_TAG, "status read failed: ${e.message}")
+                try { Thread.sleep(100) } catch (_: InterruptedException) {}
             }
-        } catch (e: Exception) {
-            Log.w("FLOWHUB_DEBUG", "⚠️ 프린터 상태 조회 실패: ${e.message}")
-        }
-
-        if (succeeded) {
-            consecutiveStatusFailures = 0
-        } else {
-            consecutiveStatusFailures++
-            if (consecutiveStatusFailures >= maxConsecutiveStatusFailures) {
-                // 절전모드/전원 차단 등으로 프린터가 더 이상 실제 상태 조회에
-                // 응답하지 않는 것으로 판단 — 연속 3회(약 1.5초)까지는 일시적
-                // 통신 지연으로 보고 넘기지만, 그 이상은 연결이 끊긴 것으로
-                // 취급해 Flutter 쪽에 DISCONNECTED를 알려준다 (그동안은 최초
-                // 연결 성공 시 보낸 CONNECTED 신호가 끊김 여부와 무관하게
-                // 화면에 그대로 남아있었다).
-                Log.e("FLOWHUB_DEBUG", "❌ 프린터 응답 없음 ${consecutiveStatusFailures}회 연속 — 연결 끊김으로 판단")
+            if (isMonitoring && System.currentTimeMillis() - lastRxAt >= silentDisconnectMs) {
+                Log.e("FLOWHUB_DEBUG", "❌ 프린터 응답 없음 ${silentDisconnectMs}ms — 연결 끊김으로 판단")
                 isMonitoring = false
                 lastStatus = null
                 consecutiveStatusFailures = 0
@@ -474,7 +585,100 @@ class MainActivity : FlutterActivity() {
                 return
             }
         }
+        Log.d(PRINTER_TAG, "status thread stopped")
+    }
 
-        handler.postDelayed({ checkPrinterStatusLoop() }, 500)
+    private fun rawLogging(): Boolean =
+        awaitingDetach || System.currentTimeMillis() - lastLabelSentAt < rawLogWindowMs
+
+    /**
+     * Splits received bytes into packets, in arrival order:
+     * - 5F 54 4B n m f1 n2 m2 00 → Receipt ID response (label cut).
+     * - 4 bytes whose fixed bits match the ASB layout (byte 0: bit4 on,
+     *   bit7 off; byte 3: high nibble off) → status.
+     * - Anything else → that byte is dropped (logged) to re-align.
+     */
+    private fun parseIncoming(data: ByteArray) {
+        for (b in data) rxPending.add(b)
+        while (rxPending.isNotEmpty()) {
+            val b0 = rxPending[0].toInt() and 0xFF
+            if (b0 == 0x5F && rxPending.size >= 2 && (rxPending[1].toInt() and 0xFF) == 0x54) {
+                if (rxPending.size < 9) break
+                if ((rxPending[2].toInt() and 0xFF) == 0x4B) {
+                    val packet = ByteArray(9) { rxPending[it] }
+                    repeat(9) { rxPending.removeAt(0) }
+                    handleReceiptIdPacket(packet)
+                    continue
+                }
+            } else if (b0 == 0x5F && rxPending.size < 2) {
+                break
+            }
+            if (rxPending.size < 4) break
+            val b3 = rxPending[3].toInt() and 0xFF
+            if ((b0 and 0x90) == 0x10 && (b3 and 0xF0) == 0) {
+                val packet = ByteArray(4) { rxPending[it] }
+                repeat(4) { rxPending.removeAt(0) }
+                handleAsbPacket(packet)
+                continue
+            }
+            Log.w(PRINTER_TAG, "dropped byte ${"%02X".format(b0)} (pending ${hex(rxPending.toByteArray())})")
+            rxPending.removeAt(0)
+        }
+        if (rxPending.size > 64) {
+            Log.w(PRINTER_TAG, "pending overflow, cleared: ${hex(rxPending.toByteArray())}")
+            rxPending.clear()
+        }
+    }
+
+    /**
+     * ASB status (manual p.135-137). Byte 2 bit 0x80 = Taken sensor (label
+     * at the exit) → ATTACHED / DETACHED: sent on change, and on every
+     * packet while a label awaits removal so Flutter sees the state right
+     * after the PRINTED event. Fault bits are sent as FAULT:<list> on change.
+     */
+    private fun handleAsbPacket(p: ByteArray) {
+        val b0 = p[0].toInt() and 0xFF
+        val b1 = p[1].toInt() and 0xFF
+        val b2 = p[2].toInt() and 0xFF
+        val status = if ((b2 and 0x80) != 0) "ATTACHED" else "DETACHED"
+        val changed = status != lastStatus
+        lastStatus = status
+        if (changed) {
+            Log.d("FLOWHUB_DEBUG", "🔔 상태 변경 감지: $status")
+            Log.d(PRINTER_TAG, "sensor $status (${hex(p)})")
+        }
+        if (changed || awaitingDetach) {
+            handler.post { statusSink?.success(status) }
+        }
+        val faults = mutableListOf<String>()
+        if ((b0 and 0x20) != 0) faults.add("coverOpen")
+        if ((b0 and 0x08) != 0) faults.add("offline")
+        if ((b1 and 0x08) != 0) faults.add("cutterError")
+        if ((b1 and 0x40) != 0) faults.add("recoverableError")
+        if ((b2 and 0x0C) != 0) faults.add("paperEnd")
+        if ((b2 and 0x03) != 0) faults.add("paperNearEnd")
+        val key = faults.joinToString(",")
+        if (key != lastFaultKey) {
+            lastFaultKey = key
+            Log.d(PRINTER_TAG, "faults [$key] (${hex(p)})")
+            handler.post { statusSink?.success("FAULT:$key") }
+        }
+    }
+
+    /** Receipt ID response (manual p.138): label n/m printed and cut. */
+    private fun handleReceiptIdPacket(p: ByteArray) {
+        val posId = p[3].toInt() and 0xFF
+        val labelId = p[4].toInt() and 0xFF
+        val remaining = p[5].toInt() and 0xFF
+        Log.d(PRINTER_TAG, "printed label $labelId (pos $posId, remaining $remaining) ${hex(p)}")
+        handler.post { statusSink?.success("PRINTED:$posId:$labelId:$remaining") }
+    }
+
+    private fun hex(bytes: ByteArray): String =
+        bytes.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+
+    companion object {
+        // Label printer status stream logs: adb logcat -s FLOWHUB_PRINTER
+        private const val PRINTER_TAG = "FLOWHUB_PRINTER"
     }
 }

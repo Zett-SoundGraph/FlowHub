@@ -269,7 +269,11 @@ class DeviceManagementScreen extends StatelessWidget {
                     deviceIds: const [_raspberryPiDeviceId],
                   ),
                   BlocBuilder<FlowHubCubit, FlowHubState>(
-                    builder: (context, state) => _DeviceRow(
+                    // builder: (context, state) => _DeviceRow(
+                    // Store doesn't run this device: hide the row while off.
+                    builder: (context, state) => !state.isCayeConnected
+                        ? const SizedBox.shrink()
+                        : _DeviceRow(
                       scale: scale,
                       iconAsset: 'assets/images/Caye.png',
                       iconWidth: 26.67,
@@ -281,7 +285,11 @@ class DeviceManagementScreen extends StatelessWidget {
                     ),
                   ),
                   BlocBuilder<FlowHubCubit, FlowHubState>(
-                    builder: (context, state) => _DeviceRow(
+                    // builder: (context, state) => _DeviceRow(
+                    // Store doesn't run this device: hide the row while off.
+                    builder: (context, state) => !state.isNudofOnline
+                        ? const SizedBox.shrink()
+                        : _DeviceRow(
                       scale: scale,
                       iconAsset: 'assets/images/dispenser.png',
                       iconWidth: 33.33,
@@ -291,7 +299,11 @@ class DeviceManagementScreen extends StatelessWidget {
                     ),
                   ),
                   BlocBuilder<FlowHubCubit, FlowHubState>(
-                    builder: (context, state) => _DeviceRow(
+                    // builder: (context, state) => _DeviceRow(
+                    // Store doesn't run this device: hide the row while off.
+                    builder: (context, state) => !state.isNudofWledOnline
+                        ? const SizedBox.shrink()
+                        : _DeviceRow(
                       scale: scale,
                       iconAsset: 'assets/images/monitor.png',
                       iconWidth: 33.33,
@@ -301,7 +313,11 @@ class DeviceManagementScreen extends StatelessWidget {
                     ),
                   ),
                   BlocBuilder<FlowHubCubit, FlowHubState>(
-                    builder: (context, state) => _DeviceRow(
+                    // builder: (context, state) => _DeviceRow(
+                    // Store doesn't run this device: hide the row while off.
+                    builder: (context, state) => !state.isCayeWledOnline
+                        ? const SizedBox.shrink()
+                        : _DeviceRow(
                       scale: scale,
                       iconAsset: 'assets/images/monitor.png',
                       iconWidth: 33.33,

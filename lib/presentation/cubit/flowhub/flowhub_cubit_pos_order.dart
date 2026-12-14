@@ -99,7 +99,8 @@ extension _FlowHubCubitPosOrderExtension on FlowHubCubit {
   /// Marks [order] cancelled and returns the stage it was in
   /// (NEW / BREWING / CALLED / DONE). Shared by POS and FlowHub cancels.
   /// 1. Sets cancelledAt ([at], now when absent) / cancelledBy ([by]).
-  /// 2. Drops its labels not printed yet and its cups still waiting in the
+  /// 2. Drops its labels (not printed yet, or printed and waiting for
+  ///    removal — see [_dropLabelJobs]) and its cups still waiting in the
   ///    Caye queue (the cup being sent now, at the head, is left alone).
   /// 3. Saves (which also syncs it to Flow Manager).
   /// 4. Tells the pickup table, which drops the order and its grid.
@@ -114,9 +115,12 @@ extension _FlowHubCubitPosOrderExtension on FlowHubCubit {
       cancelledAt: at ?? DateTime.now(),
       cancelledBy: by,
     );
-    _pendingPrintJobs.removeWhere(
-      (ManufacturingQueueItem job) => job.orderNo == order.orderNo,
-    );
+    // _pendingPrintJobs.removeWhere(
+    //   (ManufacturingQueueItem job) => job.orderNo == order.orderNo,
+    // );
+    // Also releases its label waiting for removal, so a cancelled order
+    // never blocks the next order's labels.
+    this._dropLabelJobs(order.orderNo, reason: 'order cancelled');
     for (int i = _manufacturingQueue.length - 1; i > 0; i--) {
       if (_manufacturingQueue[i].orderNo == order.orderNo) {
         _manufacturingQueue.removeAt(i);
