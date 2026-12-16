@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:flowhub/data/mappers/order_type_mapper.dart';
 import 'package:flowhub/domain/entities/index.dart';
 
 part 'kiosk_order_raw.freezed.dart';
@@ -18,6 +19,9 @@ abstract class KioskOrderRaw with _$KioskOrderRaw {
     @Default(0) int totalCups,
     String? orderTime,
     @Default([]) List<KioskOrderItemRaw> items,
+    // Dine-in / takeout value, read by OrderTypeMapper (placeholder key).
+    // ignore: invalid_annotation_target
+    @JsonKey(name: OrderTypeMapper.field) Object? orderType,
   }) = _KioskOrderRaw;
 
   factory KioskOrderRaw.fromJson(Map<String, dynamic> json) =>
@@ -29,6 +33,7 @@ abstract class KioskOrderRaw with _$KioskOrderRaw {
       orderNo: orderNo,
       rawOrderId: orderNo,
       language: language,
+      orderType: OrderTypeMapper.fromRaw(orderType),
       drinkCount: items.length,
       items: items.map((item) => item.toSubItem()).toList(),
       receivedAt: now,

@@ -30,6 +30,8 @@ extension OrderSyncMapper on Order {
     final String tab = syncTab;
     return <String, dynamic>{
       'orderNo': orderNo,
+      // Flow Cloud's orderNo for POS orders, null for kiosk orders.
+      'rawOrderNo': rawOrderNo,
       'displayNo': _limit(syncDisplayNo, 20),
       'channel': channel.isNotEmpty ? channel : defaultChannel,
       'tab': tab,
@@ -101,8 +103,9 @@ double _progress(double value) =>
     (value.clamp(0.0, 9.999) * 1000).round() / 1000;
 
 extension SubItemSyncMapper on SubItem {
-  /// Food item (POS item type FOOD).
-  bool get isFood => itemType == 'FOOD';
+  // Moved to SubItem itself (also used for food labels).
+  // /// Food item (POS item type FOOD).
+  // bool get isFood => itemType == 'FOOD';
 
   /// NEW / BREW / CALL / DONE, mirroring the FlowHub item pill.
   String get syncStage {
@@ -143,8 +146,11 @@ extension SubItemSyncMapper on SubItem {
         'options': <Map<String, dynamic>>[
           for (final option in selectedOptions)
             <String, dynamic>{
-              'optionNo': option.optionNo,
+              // 'optionNo': option.optionNo,
+              // A POS option with no Flow mapping goes back as UNMAPPED, like skuNo.
+              'optionNo': option.optionNo.isEmpty ? OrderSyncMapper.unmappedSku : option.optionNo,
               'quantity': option.quantity,
+              if (option.name != null) 'name': option.name,
             },
         ],
         if (amount != null) 'amount': amount,

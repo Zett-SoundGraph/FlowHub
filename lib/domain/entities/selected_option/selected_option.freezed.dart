@@ -15,7 +15,11 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$SelectedOption {
 
- String get optionNo; int get quantity;
+ String get optionNo; int get quantity;// POS option name (e.g. Smaregi via Flow Cloud). Only set when the option
+// has no Flow mapping (empty optionNo); printed on the label as-is.
+// Omitted from JSON when null so existing messages don't change.
+// ignore: invalid_annotation_target
+@JsonKey(includeIfNull: false) String? get name;
 /// Create a copy of SelectedOption
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +32,16 @@ $SelectedOptionCopyWith<SelectedOption> get copyWith => _$SelectedOptionCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SelectedOption&&(identical(other.optionNo, optionNo) || other.optionNo == optionNo)&&(identical(other.quantity, quantity) || other.quantity == quantity));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SelectedOption&&(identical(other.optionNo, optionNo) || other.optionNo == optionNo)&&(identical(other.quantity, quantity) || other.quantity == quantity)&&(identical(other.name, name) || other.name == name));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,optionNo,quantity);
+int get hashCode => Object.hash(runtimeType,optionNo,quantity,name);
 
 @override
 String toString() {
-  return 'SelectedOption(optionNo: $optionNo, quantity: $quantity)';
+  return 'SelectedOption(optionNo: $optionNo, quantity: $quantity, name: $name)';
 }
 
 
@@ -48,7 +52,7 @@ abstract mixin class $SelectedOptionCopyWith<$Res>  {
   factory $SelectedOptionCopyWith(SelectedOption value, $Res Function(SelectedOption) _then) = _$SelectedOptionCopyWithImpl;
 @useResult
 $Res call({
- String optionNo, int quantity
+ String optionNo, int quantity,@JsonKey(includeIfNull: false) String? name
 });
 
 
@@ -65,11 +69,12 @@ class _$SelectedOptionCopyWithImpl<$Res>
 
 /// Create a copy of SelectedOption
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? optionNo = null,Object? quantity = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? optionNo = null,Object? quantity = null,Object? name = freezed,}) {
   return _then(_self.copyWith(
 optionNo: null == optionNo ? _self.optionNo : optionNo // ignore: cast_nullable_to_non_nullable
 as String,quantity: null == quantity ? _self.quantity : quantity // ignore: cast_nullable_to_non_nullable
-as int,
+as int,name: freezed == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 
@@ -154,10 +159,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String optionNo,  int quantity)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String optionNo,  int quantity, @JsonKey(includeIfNull: false)  String? name)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _SelectedOption() when $default != null:
-return $default(_that.optionNo,_that.quantity);case _:
+return $default(_that.optionNo,_that.quantity,_that.name);case _:
   return orElse();
 
 }
@@ -175,10 +180,10 @@ return $default(_that.optionNo,_that.quantity);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String optionNo,  int quantity)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String optionNo,  int quantity, @JsonKey(includeIfNull: false)  String? name)  $default,) {final _that = this;
 switch (_that) {
 case _SelectedOption():
-return $default(_that.optionNo,_that.quantity);case _:
+return $default(_that.optionNo,_that.quantity,_that.name);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -195,10 +200,10 @@ return $default(_that.optionNo,_that.quantity);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String optionNo,  int quantity)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String optionNo,  int quantity, @JsonKey(includeIfNull: false)  String? name)?  $default,) {final _that = this;
 switch (_that) {
 case _SelectedOption() when $default != null:
-return $default(_that.optionNo,_that.quantity);case _:
+return $default(_that.optionNo,_that.quantity,_that.name);case _:
   return null;
 
 }
@@ -210,11 +215,16 @@ return $default(_that.optionNo,_that.quantity);case _:
 @JsonSerializable()
 
 class _SelectedOption implements SelectedOption {
-  const _SelectedOption({required this.optionNo, this.quantity = 1});
+  const _SelectedOption({required this.optionNo, this.quantity = 1, @JsonKey(includeIfNull: false) this.name});
   factory _SelectedOption.fromJson(Map<String, dynamic> json) => _$SelectedOptionFromJson(json);
 
 @override final  String optionNo;
 @override@JsonKey() final  int quantity;
+// POS option name (e.g. Smaregi via Flow Cloud). Only set when the option
+// has no Flow mapping (empty optionNo); printed on the label as-is.
+// Omitted from JSON when null so existing messages don't change.
+// ignore: invalid_annotation_target
+@override@JsonKey(includeIfNull: false) final  String? name;
 
 /// Create a copy of SelectedOption
 /// with the given fields replaced by the non-null parameter values.
@@ -229,16 +239,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SelectedOption&&(identical(other.optionNo, optionNo) || other.optionNo == optionNo)&&(identical(other.quantity, quantity) || other.quantity == quantity));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SelectedOption&&(identical(other.optionNo, optionNo) || other.optionNo == optionNo)&&(identical(other.quantity, quantity) || other.quantity == quantity)&&(identical(other.name, name) || other.name == name));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,optionNo,quantity);
+int get hashCode => Object.hash(runtimeType,optionNo,quantity,name);
 
 @override
 String toString() {
-  return 'SelectedOption(optionNo: $optionNo, quantity: $quantity)';
+  return 'SelectedOption(optionNo: $optionNo, quantity: $quantity, name: $name)';
 }
 
 
@@ -249,7 +259,7 @@ abstract mixin class _$SelectedOptionCopyWith<$Res> implements $SelectedOptionCo
   factory _$SelectedOptionCopyWith(_SelectedOption value, $Res Function(_SelectedOption) _then) = __$SelectedOptionCopyWithImpl;
 @override @useResult
 $Res call({
- String optionNo, int quantity
+ String optionNo, int quantity,@JsonKey(includeIfNull: false) String? name
 });
 
 
@@ -266,11 +276,12 @@ class __$SelectedOptionCopyWithImpl<$Res>
 
 /// Create a copy of SelectedOption
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? optionNo = null,Object? quantity = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? optionNo = null,Object? quantity = null,Object? name = freezed,}) {
   return _then(_SelectedOption(
 optionNo: null == optionNo ? _self.optionNo : optionNo // ignore: cast_nullable_to_non_nullable
 as String,quantity: null == quantity ? _self.quantity : quantity // ignore: cast_nullable_to_non_nullable
-as int,
+as int,name: freezed == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 

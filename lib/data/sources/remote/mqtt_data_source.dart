@@ -844,7 +844,10 @@ class MqttDataSource implements IMqttDataSource {
     }
     final payload = jsonEncode({
       'type': 'ORDER_READY',
-      'orderNo': order.orderNo,
+      // 'orderNo': order.orderNo,
+      // The pickup table shows this number; its pickup message sends it back
+      // (resolved by FlowHubCubit._orderByDisplayNumber).
+      'orderNo': order.displayNumber,
       'menuName': subItem.menuName,
       'drinkCount': order.drinkCount,
       'foodCount': order.foodCount,
@@ -852,6 +855,8 @@ class MqttDataSource implements IMqttDataSource {
       'nickname': order.nickname ?? '',
       'totalRequired': order.totalCups,
       'lang': order.language,
+      // POS orders: the receipt QR's value, so a receipt scan finds the order.
+      if (order.receiptNo.isNotEmpty) 'receiptNo': order.receiptNo,
       'timestamp': DateTime.now().toIso8601String(),
     });
     final builder = MqttClientPayloadBuilder();

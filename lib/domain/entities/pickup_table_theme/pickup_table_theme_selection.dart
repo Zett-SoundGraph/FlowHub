@@ -64,13 +64,14 @@ extension PickupTableThemeDotStyleLabel on PickupTableThemeDotStyle {
 /// Add a new value here whenever a new background image is dropped into
 /// pickup_table's assets — the actual asset-path mapping lives entirely on
 /// the pickup_table side, this side only ever sends the enum name.
-enum PickupTableThemeBackgroundImage { menuImage, techImage, loopMenuImages }
+enum PickupTableThemeBackgroundImage { menuImage, techImage, loopMenuImages, composeImage }
 
 extension PickupTableThemeBackgroundImageLabel on PickupTableThemeBackgroundImage {
   String get displayLabel => switch (this) {
         PickupTableThemeBackgroundImage.menuImage => 'Menu Image',
         PickupTableThemeBackgroundImage.techImage => 'Tech Image',
         PickupTableThemeBackgroundImage.loopMenuImages => 'Loop Menu Images',
+        PickupTableThemeBackgroundImage.composeImage => 'Compose Image',
       };
 }
 

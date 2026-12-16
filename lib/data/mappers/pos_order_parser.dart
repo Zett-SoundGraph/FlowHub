@@ -1,3 +1,4 @@
+import 'package:flowhub/data/mappers/order_type_mapper.dart';
 import 'package:flowhub/domain/entities/order/order.dart';
 import 'package:flowhub/domain/entities/pos_order/pos_order_ack.dart';
 import 'package:flowhub/domain/entities/pos_order/pos_order_message.dart';
@@ -114,7 +115,12 @@ class PosOrderParser {
       if (item == null) {
         return null;
       }
-      items.add(item);
+      // items.add(item);
+      // One entry per cup: an item with quantity N becomes N cups.
+      final int quantity = (raw['quantity'] as num?)?.toInt() ?? 1;
+      for (int i = 0; i < (quantity < 1 ? 1 : quantity); i++) {
+        items.add(item);
+      }
     }
     final int foodCount =
         items.where((SubItem i) => i.itemType == 'FOOD').length;
@@ -122,8 +128,10 @@ class PosOrderParser {
       orderNo: orderNo,
       rawOrderId: orderNo,
       displayNo: displayNo,
+      receiptNo: _str(json['receiptNo']),
       channel: channel,
       language: _str(json['language']),
+      orderType: OrderTypeMapper.fromRaw(json[OrderTypeMapper.field]),
       totalAmount: (json['totalAmount'] as num?)?.toInt(),
       currency: _nullable(json['currency']),
       paymentStatus: _nullable(json['paymentStatus']),
@@ -133,12 +141,18 @@ class PosOrderParser {
     );
   }
 
-  /// One cup. An UNMAPPED SKU has no recipe, so it is made by hand like a
-  /// `manual` item; UNMAPPED options are dropped.
+  /// One cup. An UNMAPPED or missing SKU has no recipe, so it is made by hand
+  /// like a `manual` item. The menu name is `menuName`, or the POS `name`.
+  /// Options keep their mapped `optionNo`; an option without one is kept only
+  /// by its POS `name`, so the label can still print it.
   static SubItem? _item(Map<String, dynamic> json, void Function(String) fail) {
     final String skuNo = _str(json['skuNo']);
-    final String menuName = _str(json['menuName']);
-    if (skuNo.isEmpty || menuName.isEmpty) {
+    // final String menuName = _str(json['menuName']);
+    final String menuName = _str(json['menuName']).isNotEmpty
+        ? _str(json['menuName'])
+        : _str(json['name']);
+    // if (skuNo.isEmpty || menuName.isEmpty) {
+    if (menuName.isEmpty) {
       fail(PosOrderAckError.missingField);
       return null;
     }
@@ -146,17 +160,31 @@ class PosOrderParser {
       fail(PosOrderAckError.fieldTooLong);
       return null;
     }
-    final bool isUnmapped = skuNo == unmapped;
-    final List<SelectedOption> options = <SelectedOption>[
-      for (final Object? option in (json['options'] as List<Object?>?) ?? <Object?>[])
-        if (option is Map<String, dynamic> &&
-            _str(option['optionNo']).isNotEmpty &&
-            _str(option['optionNo']) != unmapped)
-          SelectedOption(
-            optionNo: _str(option['optionNo']),
-            quantity: (option['quantity'] as num?)?.toInt() ?? 1,
-          ),
-    ];
+    // final bool isUnmapped = skuNo == unmapped;
+    final bool isUnmapped = skuNo.isEmpty || skuNo == unmapped;
+    // final List<SelectedOption> options = <SelectedOption>[
+    //   for (final Object? option in (json['options'] as List<Object?>?) ?? <Object?>[])
+    //     if (option is Map<String, dynamic> &&
+    //         _str(option['optionNo']).isNotEmpty &&
+    //         _str(option['optionNo']) != unmapped)
+    //       SelectedOption(
+    //         optionNo: _str(option['optionNo']),
+    //         quantity: (option['quantity'] as num?)?.toInt() ?? 1,
+    //       ),
+    // ];
+    final List<SelectedOption> options = <SelectedOption>[];
+    for (final Object? option in (json['options'] as List<Object?>?) ?? <Object?>[]) {
+      if (option is! Map<String, dynamic>) continue;
+      final String optionNo = _str(option['optionNo']);
+      final bool isMapped = optionNo.isNotEmpty && optionNo != unmapped;
+      final String? name = _nullable(option['name']);
+      if (!isMapped && name == null) continue;
+      options.add(SelectedOption(
+        optionNo: isMapped ? optionNo : '',
+        quantity: (option['quantity'] as num?)?.toInt() ?? 1,
+        name: name,
+      ));
+    }
     return SubItem.initial(menuName).copyWith(
       skuNo: isUnmapped ? '' : skuNo,
       temp: _str(json['temp']),

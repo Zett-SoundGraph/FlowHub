@@ -110,7 +110,9 @@ class OrderLabelWidget extends StatelessWidget {
                   ),
                   const SizedBox(height: 4.0),
                   Text(
-                    _capitalizeWords(props.menus.isNotEmpty ? props.menus.first : '-'),
+                    // _capitalizeWords(props.menus.isNotEmpty ? props.menus.first : '-'),
+                    // A food label lists both items, one per line.
+                    _capitalizeWords(props.menus.isNotEmpty ? props.menus.join('\n') : '-'),
                     style: AppTextStyles.labelMenuName,
                   ),
                   if (props.temp.isNotEmpty) ...[
@@ -134,7 +136,11 @@ class OrderLabelWidget extends StatelessWidget {
                     const SizedBox(height: 4.0),
                     ...props.ingredients.map(
                       (ingredient) => Text(
-                        _capitalizeWords('- ${ingredient.name}: ${ingredient.amount}'),
+                        // _capitalizeWords('- ${ingredient.name}: ${ingredient.amount}'),
+                        // No amount = a POS option without Flow mapping: name x count.
+                        ingredient.amount.isEmpty
+                            ? _capitalizeWords('- ${ingredient.name} x${ingredient.quantity}')
+                            : _capitalizeWords('- ${ingredient.name}: ${ingredient.amount}'),
                         style: AppTextStyles.labelProduct,
                       ),
                     ),

@@ -969,7 +969,8 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// needs — see the doc comment on [BoardUpdateMessage] for why this is a
   /// separate, leaner shape rather than the same one followers get.
   BoardOrder _toBoardOrder(Order order) => BoardOrder(
-    orderNo: order.orderNo,
+    // orderNo: order.orderNo,
+    orderNo: order.displayNumber,
     tab: order.currentTab.name,
     totalCups: order.totalCups,
     lang: order.language,
@@ -1284,13 +1285,39 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   void _handlePickupComplete(
     ({String orderNo, String menuName, String source}) event,
   ) {
+    // The pickup table sends the display number (see publishOrderReady).
+    final Order? target = _orderByDisplayNumber(event.orderNo);
+    if (target == null) {
+      Log.w('FlowHub', 'Pickup complete — order ${event.orderNo} not found');
+      return;
+    }
     final updatedOrders = state.orders.map((o) {
-      if (o.orderNo != event.orderNo) return o;
+      // if (o.orderNo != event.orderNo) return o;
+      if (o.orderNo != target.orderNo) return o;
       // return _restampIfTabChanged(o, _markPickedUp(o));
       return _restampIfTabChanged(o, _markPickedUp(o, by: event.source));
     }).toList();
     emit(state.copyWith(orders: updatedOrders));
     Log.d('FlowHub', 'Pickup complete — order ${event.orderNo} moved to DONE');
+  }
+
+  /// The order a device means by [number] (pickup table, board): the order
+  /// whose orderNo is [number], else the latest unfinished order showing it
+  /// as its display number. A POS display number repeats (8-999 → 8-001),
+  /// so an older order with the same number in DONE is passed over.
+  Order? _orderByDisplayNumber(String number) {
+    for (final Order o in state.orders) {
+      if (o.orderNo == number) return o;
+    }
+    Order? latest;
+    for (final Order o in state.orders) {
+      if (o.displayNumber != number || o.isFinished) continue;
+      final DateTime at = o.receivedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final DateTime latestAt =
+          latest?.receivedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      if (latest == null || at.isAfter(latestAt)) latest = o;
+    }
+    return latest;
   }
 
   /// Routes one label printer event, in arrival order.
@@ -1425,44 +1452,50 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     if (_awaitingDetachQueue.isEmpty) {
       unawaited(_setAwaitingDetach(false));
     }
-    _updateSubItemByIndex(
-      job.orderNo,
-      job.subItemIndex,
-      (s) {
-        // Nudof has no data channel at all, so its portion of the gauge is
-        // the only one driven by a pure time estimate rather than a real
-        // signal — starting the instant the label is detached, since that's
-        // the earliest (and only) observable proxy for "Nudof dispensing has
-        // begun." Caye-only items get nothing here; their progress stays at
-        // 0 until the machine's own real telemetry arrives (see
-        // _applyProgressToSubItem), matching Caye's ability to report an
-        // actual start signal that Nudof simply doesn't have.
-        final timing = _recipeTimingFor(s);
-        final productionType = timing.productionType;
-        final startsNudofPhase = productionType == ProductionType.nudofOnly ||
-            productionType == ProductionType.combo;
-        return s.copyWith(
-          isExtracting: true,
-          // Brewing starts when the label is detached (order sync).
-          brewStartedAt: s.brewStartedAt ?? DateTime.now(),
-          brewStartedBy: s.brewStartedBy ?? FlowHubIdentity.deviceId,
-          currentStage: 'Label attached — awaiting scan',
-          progress: startsNudofPhase ? 0.0 : s.progress,
-          phaseStartedAt: startsNudofPhase ? DateTime.now() : s.phaseStartedAt,
-          phaseStartProgress: startsNudofPhase ? 0.0 : s.phaseStartProgress,
-          phaseTargetProgress: startsNudofPhase
-              ? (productionType == ProductionType.nudofOnly ? 0.99 : 0.25)
-              : s.phaseTargetProgress,
-          phaseDurationSeconds: startsNudofPhase
-              ? timing.nudofSeconds
-              : s.phaseDurationSeconds,
-          // Bottom-bar PB.BB.0002 trigger — Caye-only items get no stage
-          // here at all (skipped, per the bottom-bar message design).
-          stage: startsNudofPhase ? ProductionStage.nudofDispensing : s.stage,
-        );
-      },
-      extraLog: 'Label detached',
-    );
+    // One label can cover two food items (see Order.labelGroups).
+    final List<int> detachedGroup =
+        _orderByNo(job.orderNo)?.labelGroupOf(job.subItemIndex) ?? <int>[job.subItemIndex];
+    for (final int detachedIndex in detachedGroup) {
+      _updateSubItemByIndex(
+        job.orderNo,
+        // job.subItemIndex,
+        detachedIndex,
+        (s) {
+          // Nudof has no data channel at all, so its portion of the gauge is
+          // the only one driven by a pure time estimate rather than a real
+          // signal — starting the instant the label is detached, since that's
+          // the earliest (and only) observable proxy for "Nudof dispensing has
+          // begun." Caye-only items get nothing here; their progress stays at
+          // 0 until the machine's own real telemetry arrives (see
+          // _applyProgressToSubItem), matching Caye's ability to report an
+          // actual start signal that Nudof simply doesn't have.
+          final timing = _recipeTimingFor(s);
+          final productionType = timing.productionType;
+          final startsNudofPhase = productionType == ProductionType.nudofOnly ||
+              productionType == ProductionType.combo;
+          return s.copyWith(
+            isExtracting: true,
+            // Brewing starts when the label is detached (order sync).
+            brewStartedAt: s.brewStartedAt ?? DateTime.now(),
+            brewStartedBy: s.brewStartedBy ?? FlowHubIdentity.deviceId,
+            currentStage: 'Label attached — awaiting scan',
+            progress: startsNudofPhase ? 0.0 : s.progress,
+            phaseStartedAt: startsNudofPhase ? DateTime.now() : s.phaseStartedAt,
+            phaseStartProgress: startsNudofPhase ? 0.0 : s.phaseStartProgress,
+            phaseTargetProgress: startsNudofPhase
+                ? (productionType == ProductionType.nudofOnly ? 0.99 : 0.25)
+                : s.phaseTargetProgress,
+            phaseDurationSeconds: startsNudofPhase
+                ? timing.nudofSeconds
+                : s.phaseDurationSeconds,
+            // Bottom-bar PB.BB.0002 trigger — Caye-only items get no stage
+            // here at all (skipped, per the bottom-bar message design).
+            stage: startsNudofPhase ? ProductionStage.nudofDispensing : s.stage,
+          );
+        },
+        extraLog: 'Label detached',
+      );
+    }
     _startWledGuidanceForDetachedLabel(job.orderNo, job.subItemIndex);
     unawaited(this._processPrintQueue());
   }
@@ -1870,13 +1903,22 @@ class FlowHubCubit extends Cubit<FlowHubState> {
     final fromIndex = cycle.indexOf(fromTab);
     if (fromIndex == cycle.length - 1) return; // Done — nothing further to advance to.
     final nextTab = cycle[fromIndex + 1];
-    _advanceOneSubItem(order, subItemIndex, fromTab, nextTab);
+    // _advanceOneSubItem(order, subItemIndex, fromTab, nextTab);
+    // Food sharing one label (one bag) moves together, like its label scan.
+    final List<int> group = order.labelGroupOf(subItemIndex);
+    for (final int index in group) {
+      if (order.items[index].tab == fromTab) {
+        _advanceOneSubItem(order, index, fromTab, nextTab);
+      }
+    }
     // NEW→BREW by hand = its label came out but its removal was missed:
     // release it and print the next label.
     if (fromTab == OrderTab.newOrder) {
       this._dropLabelJobs(
         orderNo,
-        subItemIndex: subItemIndex,
+        // subItemIndex: subItemIndex,
+        // Label jobs are keyed by the group's first item.
+        subItemIndex: group.first,
         reason: 'cup moved to ${nextTab.name} by hand',
       );
     }
@@ -2295,7 +2337,9 @@ class FlowHubCubit extends Cubit<FlowHubState> {
   /// own safe no-op values), so the Left branch here never actually triggers.
   /// A manual item (POS `manual`, or an UNMAPPED SKU) gets no recipe: its
   /// label QR carries nothing for the dispenser (`N:0`) or Caye (pkey 0).
-  RecipeDispenser _recipeDispenserFor(SubItem item) => item.manual
+  // RecipeDispenser _recipeDispenserFor(SubItem item) => item.manual
+  // Food has no recipe either.
+  RecipeDispenser _recipeDispenserFor(SubItem item) => item.manual || item.isFood
       ? (cayePkey: '0', dispenserData: 'N:0')
       : _getRecipeDispenser((
     skuNo: item.skuNo,
@@ -2332,8 +2376,12 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       return;
     }
     final totSeq = order.items.length.toString().padLeft(2, '0');
-    for (int i = 0; i < order.items.length; i++) {
-      _pendingPrintJobs.add(_buildPrintJob(order, i, totSeq));
+    // for (int i = 0; i < order.items.length; i++) {
+    //   _pendingPrintJobs.add(_buildPrintJob(order, i, totSeq));
+    // }
+    // One label per group: two food items share one (see Order.labelGroups).
+    for (final List<int> group in order.labelGroups) {
+      _pendingPrintJobs.add(_buildPrintJob(order, group.first, totSeq));
     }
     unawaited(this._processPrintQueue());
   }
@@ -2350,7 +2398,10 @@ class FlowHubCubit extends Cubit<FlowHubState> {
       return;
     }
     final totSeq = order.items.length.toString().padLeft(2, '0');
-    _pendingPrintJobs.add(_buildPrintJob(order, subItemIndex, totSeq));
+    // _pendingPrintJobs.add(_buildPrintJob(order, subItemIndex, totSeq));
+    // A food item reprints the label it shares with its pair.
+    _pendingPrintJobs.add(
+        _buildPrintJob(order, order.labelGroupOf(subItemIndex).first, totSeq));
     unawaited(this._processPrintQueue());
   }
 

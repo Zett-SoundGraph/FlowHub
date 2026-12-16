@@ -20,6 +20,7 @@ _KioskOrderRaw _$KioskOrderRawFromJson(Map<String, dynamic> json) =>
               )
               .toList() ??
           const [],
+      orderType: json['orderType'],
     );
 
 Map<String, dynamic> _$KioskOrderRawToJson(_KioskOrderRaw instance) =>
@@ -30,6 +31,7 @@ Map<String, dynamic> _$KioskOrderRawToJson(_KioskOrderRaw instance) =>
       'totalCups': instance.totalCups,
       'orderTime': instance.orderTime,
       'items': instance.items,
+      'orderType': instance.orderType,
     };
 
 _KioskOrderItemRaw _$KioskOrderItemRawFromJson(Map<String, dynamic> json) =>
