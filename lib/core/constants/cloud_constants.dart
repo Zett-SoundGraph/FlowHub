@@ -1,11 +1,13 @@
 /// Flow Cloud (Flow Manager) connection settings.
 ///
-/// Values come from `--dart-define-from-file=env.json` (gitignored). An empty
-/// host or API URL turns the matching feature off instead of failing.
+/// Values come from `--dart-define-from-file`: `env.json` for dev,
+/// `env.prod.json` for prod (both gitignored). An empty host or API URL turns
+/// the matching feature off instead of failing.
 class CloudConstants {
   CloudConstants._();
 
-  /// Cloud MQTT broker (Flow Manager side of the `flow/...` topics).
+  /// Cloud MQTT broker (Flow Manager side of the `flow/...` topics). Port 8883
+  /// connects over TLS, any other port in plain TCP.
   static const String mqttHost = String.fromEnvironment('CLOUD_MQTT_HOST');
   static const int mqttPort = int.fromEnvironment(
     'CLOUD_MQTT_PORT',

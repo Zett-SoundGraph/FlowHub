@@ -117,7 +117,8 @@ team lead for them.
 
 | File | Put it in | What it's for |
 |---|---|---|
-| `env.json` | project root | MQTT credentials, passed to the app at build time |
+| `env.json` | project root | Dev flavor: MQTT credentials and Flow Cloud settings, passed to the app at build time |
+| `env.prod.json` | project root | Prod flavor: the same keys, for the production Flow Cloud |
 | `key.properties` | `android/` | Signing config: keystore path, alias, passwords |
 | `sg-flow-hub-upload-key.jks` | `android/` | FlowHub's own release keystore (alias `upload`) |
 
@@ -127,18 +128,32 @@ FlowHub/
 │   ├── app/
 │   ├── key.properties               ← not committed
 │   └── sg-flow-hub-upload-key.jks   ← not committed
-└── env.json                         ← not committed
+├── env.json                         ← not committed (dev)
+└── env.prod.json                    ← not committed (prod)
 ```
 
 Copy the files in as they are; don't edit or rename them. `key.properties`
 points at the keystore as `storeFile=../sg-flow-hub-upload-key.jks`, a path relative to
 `android/app/`, so the two must sit side by side in `android/`.
 
-**Env.** `env.json` holds `MQTT_USERNAME` and `MQTT_PASSWORD`, which the app
-reads with `String.fromEnvironment`. `scripts/build_apk.sh` passes it to
-Flutter automatically and stops if the file is missing. With a plain
-`flutter run` or `flutter build`, add `--dart-define-from-file=env.json`,
-or the app is built with empty MQTT credentials and can't connect.
+**Env.** Each flavor has its own file because dev and prod use different Flow
+Cloud servers. Both have the keys of `env.example.json`, which the app reads
+with `String.fromEnvironment`:
+
+| Key | What it's for |
+|---|---|
+| `MQTT_USERNAME`, `MQTT_PASSWORD` | The store's local broker (Message Hub) |
+| `CLOUD_MQTT_HOST`, `CLOUD_MQTT_PORT`, `CLOUD_MQTT_USERNAME`, `CLOUD_MQTT_PASSWORD` | Flow Cloud broker. Give the host without `mqtts://`. Port `8883` connects over TLS, any other port in plain TCP |
+| `FLOW_MANAGER_API_URL`, `FLOW_MANAGER_API_KEY` | Flow Cloud REST API. Give the URL without `/api/...` |
+
+`scripts/build_apk.sh` picks the file for the flavor (`env.json` for dev,
+`env.prod.json` for prod), passes it to Flutter and stops if it's missing. With
+a plain `flutter run` or `flutter build`, add `--dart-define-from-file=<file>`
+yourself, or the app is built with empty credentials and can't connect.
+
+The production broker only accepts TLS. The app trusts the system's root
+certificates plus Let's Encrypt's ISRG Root X1 and X2, bundled in
+`assets/certs/mqtt_trusted_roots.pem` because older Android versions lack them.
 
 **Signing.** `android/app/build.gradle.kts` reads `android/key.properties`. Release and debug
 builds both sign with FlowHub's key, so a debug build installs over a release
@@ -174,7 +189,7 @@ flutter run --flavor dev -t lib/main_dev.dart --dart-define-from-file=env.json
 Run prod:
 
 ```bash
-flutter run --flavor prod -t lib/main_prod.dart --dart-define-from-file=env.json
+flutter run --flavor prod -t lib/main_prod.dart --dart-define-from-file=env.prod.json
 ```
 
 Notes:
@@ -188,7 +203,7 @@ Build APK by flavor:
 
 ```bash
 flutter build apk --flavor dev -t lib/main_dev.dart --dart-define-from-file=env.json
-flutter build apk --flavor prod -t lib/main_prod.dart --dart-define-from-file=env.json
+flutter build apk --flavor prod -t lib/main_prod.dart --dart-define-from-file=env.prod.json
 ```
 
 ## 5. Folder Structure

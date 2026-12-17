@@ -25,8 +25,9 @@ Versioning (no --version given):
   builds on the same day keep incrementing instead of colliding.
 
 Environment:
-  env.json in the project root (gitignored) is required and is passed as
-  --dart-define-from-file, so the APK gets its MQTT credentials.
+  The flavor's env file in the project root (gitignored) is required and is
+  passed as --dart-define-from-file, so the APK gets its MQTT credentials and
+  Flow Cloud settings: env.json for dev, env.prod.json for prod.
 EOF
 }
 
@@ -71,9 +72,11 @@ done
 case "$FLAVOR" in
   dev)
     TARGET="lib/main_dev.dart"
+    ENV_NAME="env.json"
     ;;
   prod)
     TARGET="lib/main_prod.dart"
+    ENV_NAME="env.prod.json"
     ;;
   *)
     echo "Invalid flavor: $FLAVOR (allowed: dev|prod)"
@@ -139,12 +142,13 @@ else
   FLUTTER_CMD=(flutter)
 fi
 
-# MQTT credentials (MQTT_USERNAME, MQTT_PASSWORD, ...) are read with
-# String.fromEnvironment, so env.json must be passed as dart-defines or the
-# app ships with empty credentials. env.json is gitignored.
-ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/env.json"
+# MQTT credentials and Flow Cloud settings are read with
+# String.fromEnvironment, so the flavor's env file must be passed as
+# dart-defines or the app ships with empty values. Each flavor has its own
+# file because dev and prod use different Flow Cloud servers.
+ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/$ENV_NAME"
 if [[ ! -f "$ENV_FILE" ]]; then
-  echo "Missing $ENV_FILE (MQTT credentials)."
+  echo "Missing $ENV_FILE (MQTT credentials and Flow Cloud settings for $FLAVOR)."
   echo "Ask the team lead for it (see README: Env and signing files)."
   exit 1
 fi

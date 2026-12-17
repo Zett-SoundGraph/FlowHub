@@ -55,7 +55,7 @@
       "request": "launch",
       "type": "dart",
       "program": "lib/main_prod.dart",
-      "args": ["--no-enable-impeller", "--dart-define-from-file=env.json"]
+      "args": ["--no-enable-impeller", "--dart-define-from-file=env.prod.json"]
     },
     {
       "name": "FlowHub (Prod Profile)",
@@ -63,7 +63,7 @@
       "type": "dart",
       "flutterMode": "profile",
       "program": "lib/main_prod.dart",
-      "args": ["--no-enable-impeller", "--dart-define-from-file=env.json"]
+      "args": ["--no-enable-impeller", "--dart-define-from-file=env.prod.json"]
     },
     {
       "name": "FlowHub (Prod Release)",
@@ -71,7 +71,7 @@
       "type": "dart",
       "flutterMode": "release",
       "program": "lib/main_prod.dart",
-      "args": ["--no-enable-impeller", "--dart-define-from-file=env.json"]
+      "args": ["--no-enable-impeller", "--dart-define-from-file=env.prod.json"]
     }
   ]
 }
