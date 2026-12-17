@@ -37,8 +37,21 @@ extension _FlowHubCubitPrinterExtension on FlowHubCubit {
         ? state.orders[orderIndex].items[task.subItemIndex]
         : null;
     final menuName = subItem?.menuName ?? '';
+    // Every item on this label: one drink, or up to two food items.
+    final List<int> group = orderIndex != -1
+        ? state.orders[orderIndex].labelGroupOf(task.subItemIndex)
+        : <int>[task.subItemIndex];
+    final List<String> groupMenus = <String>[
+      for (final int index in group)
+        if (orderIndex != -1 && index < state.orders[orderIndex].items.length)
+          state.orders[orderIndex].items[index].menuName,
+    ];
 
-    final String seq = (task.subItemIndex + 1).toString().padLeft(2, '0');
+    // final String seq = (task.subItemIndex + 1).toString().padLeft(2, '0');
+    // A food pair shows both numbers, e.g. 02-03.
+    final String seq = group
+        .map((int index) => (index + 1).toString().padLeft(2, '0'))
+        .join('-');
     final String totSeq = orderIndex != -1
         ? state.orders[orderIndex].items.length.toString().padLeft(2, '0')
         : '01';
@@ -52,10 +65,18 @@ extension _FlowHubCubitPrinterExtension on FlowHubCubit {
       final Uint8List captured = await _screenshotController.captureFromWidget(
         OrderLabelWidget(
           props: OrderLabelWidgetProps(
-            orderNo: task.orderNo,
+            // orderNo: task.orderNo,
+            // The printed number is the one the customer has (POS displayNo);
+            // the label QR keeps the unique orderNo.
+            orderNo: orderIndex != -1
+                ? state.orders[orderIndex].displayNumber
+                : task.orderNo,
             sequence: seq,
             totalSequence: totSeq,
-            menus: menuName.isNotEmpty ? [menuName] : [],
+            // menus: menuName.isNotEmpty ? [menuName] : [],
+            menus: groupMenus.isNotEmpty
+                ? groupMenus
+                : (menuName.isNotEmpty ? [menuName] : []),
             qrData: task.qrData,
             ingredients: ingredients,
             version: subItem != null ? recipeVersionFor(subItem) ?? '' : '',

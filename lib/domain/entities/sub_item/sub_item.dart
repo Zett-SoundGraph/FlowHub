@@ -77,4 +77,8 @@ abstract class SubItem with _$SubItem {
 
   factory SubItem.fromJson(Map<String, dynamic> json) =>
       _$SubItemFromJson(json);
+
+  /// Food item (POS item type FOOD): no machine, and two of them share one
+  /// label (see [Order.labelGroups]).
+  bool get isFood => itemType == 'FOOD';
 }

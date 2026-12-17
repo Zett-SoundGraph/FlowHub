@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
@@ -70,15 +71,19 @@ class PickupTableThemeScreen extends StatelessWidget {
                   labelOf: (v) => v.displayLabel,
                   onSelect: cubit.selectDotStyle,
                 ),
-                SizedBox(height: 32 * scale),
-                _PickerRow<PickupTableThemeBackgroundImage>(
-                  scale: scale,
-                  label: 'Background Image',
-                  options: PickupTableThemeBackgroundImage.values,
-                  selected: state.backgroundImage,
-                  labelOf: (v) => v.displayLabel,
-                  onSelect: cubit.selectBackgroundImage,
-                ),
+                // Release builds of pickup_table always show one fixed
+                // background, so the choice is only offered in debug builds.
+                if (kDebugMode) ...<Widget>[
+                  SizedBox(height: 32 * scale),
+                  _PickerRow<PickupTableThemeBackgroundImage>(
+                    scale: scale,
+                    label: 'Background Image',
+                    options: PickupTableThemeBackgroundImage.values,
+                    selected: state.backgroundImage,
+                    labelOf: (v) => v.displayLabel,
+                    onSelect: cubit.selectBackgroundImage,
+                  ),
+                ],
                 SizedBox(height: 40 * scale),
                 Row(
                   children: [
@@ -165,7 +170,9 @@ class PickupTableThemeScreen extends StatelessWidget {
                   'Tiles the ENTIRE table with dashed guide cells of the chosen '
                   'cup size (1/2/3), so you can place a real cup on any cell to '
                   'check detection. Sample places just four groups (1, 2, '
-                  '2×2 and 2×3 cups) to check multi-cup shapes. Unlike Test Orders, a cell goes back to its '
+                  '2×2 and 2×3 cups) to check multi-cup shapes. Food fills the table with '
+                  'food bag cells (F, one bag = 2 cells), and Drink + Food with cards that mix '
+                  'drink cells and a food bag. Unlike Test Orders, a cell goes back to its '
                   'dashed guide (not away) once the cup is lifted — place and '
                   'remove as many times as you like.',
                   style: TextStyle(
@@ -218,6 +225,33 @@ class PickupTableThemeScreen extends StatelessWidget {
                   tinted: true,
                   enabled: !state.isSending,
                   onTap: () => cubit.fillTestGrid(0),
+                ),
+                SizedBox(height: 16 * scale),
+                // Negative counts are the food layouts — see pickup_table's
+                // PickupTableCubit.fillGridFoodShapes (-1) and
+                // fillGridMixedFoodShapes (-2).
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _ActionButton(
+                        scale: scale,
+                        label: 'Fill Grid (Food: 2 · 4 Cells)',
+                        tinted: true,
+                        enabled: !state.isSending,
+                        onTap: () => cubit.fillTestGrid(-1),
+                      ),
+                    ),
+                    SizedBox(width: 16 * scale),
+                    Expanded(
+                      child: _ActionButton(
+                        scale: scale,
+                        label: 'Fill Grid (Drink + Food: 3 · 4 Cells)',
+                        tinted: true,
+                        enabled: !state.isSending,
+                        onTap: () => cubit.fillTestGrid(-2),
+                      ),
+                    ),
+                  ],
                 ),
                 SizedBox(height: 16 * scale),
                 _ActionButton(

@@ -186,7 +186,9 @@ class DeviceManagementScreen extends StatelessWidget {
                     iconWidth: 33.33,
                     iconHeight: 30,
                     label: 'Flow QR Reader Brew(M)',
-                    deviceIds: const [_scannerOrderDeviceId],
+                    // deviceIds: const [_scannerOrderDeviceId],
+                    // Numbered units (e.g. -call01, -call02) count too.
+                    idPrefix: _scannerOrderDeviceId,
                   ),
                   _HeartbeatDeviceRow(
                     scale: scale,
@@ -194,7 +196,9 @@ class DeviceManagementScreen extends StatelessWidget {
                     iconWidth: 33.33,
                     iconHeight: 30,
                     label: 'Flow QR Reader Call(M)',
-                    deviceIds: const [_scannerCompleteDeviceId],
+                    // deviceIds: const [_scannerCompleteDeviceId],
+                    // Numbered units (e.g. -call01, -call02) count too.
+                    idPrefix: _scannerCompleteDeviceId,
                   ),
                   _HeartbeatDeviceRow(
                     scale: scale,
@@ -202,7 +206,9 @@ class DeviceManagementScreen extends StatelessWidget {
                     iconWidth: 33.33,
                     iconHeight: 30,
                     label: 'Flow QR Reader Pickup(M)',
-                    deviceIds: const [_scannerCustomerDeviceId],
+                    // deviceIds: const [_scannerCustomerDeviceId],
+                    // Numbered units (e.g. -call01, -call02) count too.
+                    idPrefix: _scannerCustomerDeviceId,
                   ),
                   _HeartbeatDeviceRow(
                     scale: scale,

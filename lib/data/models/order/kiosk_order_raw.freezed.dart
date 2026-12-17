@@ -15,7 +15,9 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$KioskOrderRaw {
 
- String get eventId; String get orderNo; String get language; int get totalCups; String? get orderTime; List<KioskOrderItemRaw> get items;
+ String get eventId; String get orderNo; String get language; int get totalCups; String? get orderTime; List<KioskOrderItemRaw> get items;// Dine-in / takeout value, read by OrderTypeMapper (placeholder key).
+// ignore: invalid_annotation_target
+@JsonKey(name: OrderTypeMapper.field) Object? get orderType;
 /// Create a copy of KioskOrderRaw
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +30,16 @@ $KioskOrderRawCopyWith<KioskOrderRaw> get copyWith => _$KioskOrderRawCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is KioskOrderRaw&&(identical(other.eventId, eventId) || other.eventId == eventId)&&(identical(other.orderNo, orderNo) || other.orderNo == orderNo)&&(identical(other.language, language) || other.language == language)&&(identical(other.totalCups, totalCups) || other.totalCups == totalCups)&&(identical(other.orderTime, orderTime) || other.orderTime == orderTime)&&const DeepCollectionEquality().equals(other.items, items));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is KioskOrderRaw&&(identical(other.eventId, eventId) || other.eventId == eventId)&&(identical(other.orderNo, orderNo) || other.orderNo == orderNo)&&(identical(other.language, language) || other.language == language)&&(identical(other.totalCups, totalCups) || other.totalCups == totalCups)&&(identical(other.orderTime, orderTime) || other.orderTime == orderTime)&&const DeepCollectionEquality().equals(other.items, items)&&const DeepCollectionEquality().equals(other.orderType, orderType));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,eventId,orderNo,language,totalCups,orderTime,const DeepCollectionEquality().hash(items));
+int get hashCode => Object.hash(runtimeType,eventId,orderNo,language,totalCups,orderTime,const DeepCollectionEquality().hash(items),const DeepCollectionEquality().hash(orderType));
 
 @override
 String toString() {
-  return 'KioskOrderRaw(eventId: $eventId, orderNo: $orderNo, language: $language, totalCups: $totalCups, orderTime: $orderTime, items: $items)';
+  return 'KioskOrderRaw(eventId: $eventId, orderNo: $orderNo, language: $language, totalCups: $totalCups, orderTime: $orderTime, items: $items, orderType: $orderType)';
 }
 
 
@@ -48,7 +50,7 @@ abstract mixin class $KioskOrderRawCopyWith<$Res>  {
   factory $KioskOrderRawCopyWith(KioskOrderRaw value, $Res Function(KioskOrderRaw) _then) = _$KioskOrderRawCopyWithImpl;
 @useResult
 $Res call({
- String eventId, String orderNo, String language, int totalCups, String? orderTime, List<KioskOrderItemRaw> items
+ String eventId, String orderNo, String language, int totalCups, String? orderTime, List<KioskOrderItemRaw> items,@JsonKey(name: OrderTypeMapper.field) Object? orderType
 });
 
 
@@ -65,7 +67,7 @@ class _$KioskOrderRawCopyWithImpl<$Res>
 
 /// Create a copy of KioskOrderRaw
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? eventId = null,Object? orderNo = null,Object? language = null,Object? totalCups = null,Object? orderTime = freezed,Object? items = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? eventId = null,Object? orderNo = null,Object? language = null,Object? totalCups = null,Object? orderTime = freezed,Object? items = null,Object? orderType = freezed,}) {
   return _then(_self.copyWith(
 eventId: null == eventId ? _self.eventId : eventId // ignore: cast_nullable_to_non_nullable
 as String,orderNo: null == orderNo ? _self.orderNo : orderNo // ignore: cast_nullable_to_non_nullable
@@ -73,7 +75,7 @@ as String,language: null == language ? _self.language : language // ignore: cast
 as String,totalCups: null == totalCups ? _self.totalCups : totalCups // ignore: cast_nullable_to_non_nullable
 as int,orderTime: freezed == orderTime ? _self.orderTime : orderTime // ignore: cast_nullable_to_non_nullable
 as String?,items: null == items ? _self.items : items // ignore: cast_nullable_to_non_nullable
-as List<KioskOrderItemRaw>,
+as List<KioskOrderItemRaw>,orderType: freezed == orderType ? _self.orderType : orderType ,
   ));
 }
 
@@ -158,10 +160,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String eventId,  String orderNo,  String language,  int totalCups,  String? orderTime,  List<KioskOrderItemRaw> items)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String eventId,  String orderNo,  String language,  int totalCups,  String? orderTime,  List<KioskOrderItemRaw> items, @JsonKey(name: OrderTypeMapper.field)  Object? orderType)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _KioskOrderRaw() when $default != null:
-return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that.orderTime,_that.items);case _:
+return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that.orderTime,_that.items,_that.orderType);case _:
   return orElse();
 
 }
@@ -179,10 +181,10 @@ return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String eventId,  String orderNo,  String language,  int totalCups,  String? orderTime,  List<KioskOrderItemRaw> items)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String eventId,  String orderNo,  String language,  int totalCups,  String? orderTime,  List<KioskOrderItemRaw> items, @JsonKey(name: OrderTypeMapper.field)  Object? orderType)  $default,) {final _that = this;
 switch (_that) {
 case _KioskOrderRaw():
-return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that.orderTime,_that.items);case _:
+return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that.orderTime,_that.items,_that.orderType);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -199,10 +201,10 @@ return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String eventId,  String orderNo,  String language,  int totalCups,  String? orderTime,  List<KioskOrderItemRaw> items)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String eventId,  String orderNo,  String language,  int totalCups,  String? orderTime,  List<KioskOrderItemRaw> items, @JsonKey(name: OrderTypeMapper.field)  Object? orderType)?  $default,) {final _that = this;
 switch (_that) {
 case _KioskOrderRaw() when $default != null:
-return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that.orderTime,_that.items);case _:
+return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that.orderTime,_that.items,_that.orderType);case _:
   return null;
 
 }
@@ -214,7 +216,7 @@ return $default(_that.eventId,_that.orderNo,_that.language,_that.totalCups,_that
 @JsonSerializable()
 
 class _KioskOrderRaw extends KioskOrderRaw {
-  const _KioskOrderRaw({this.eventId = '', this.orderNo = '', this.language = '', this.totalCups = 0, this.orderTime, final  List<KioskOrderItemRaw> items = const []}): _items = items,super._();
+  const _KioskOrderRaw({this.eventId = '', this.orderNo = '', this.language = '', this.totalCups = 0, this.orderTime, final  List<KioskOrderItemRaw> items = const [], @JsonKey(name: OrderTypeMapper.field) this.orderType}): _items = items,super._();
   factory _KioskOrderRaw.fromJson(Map<String, dynamic> json) => _$KioskOrderRawFromJson(json);
 
 @override@JsonKey() final  String eventId;
@@ -229,6 +231,9 @@ class _KioskOrderRaw extends KioskOrderRaw {
   return EqualUnmodifiableListView(_items);
 }
 
+// Dine-in / takeout value, read by OrderTypeMapper (placeholder key).
+// ignore: invalid_annotation_target
+@override@JsonKey(name: OrderTypeMapper.field) final  Object? orderType;
 
 /// Create a copy of KioskOrderRaw
 /// with the given fields replaced by the non-null parameter values.
@@ -243,16 +248,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _KioskOrderRaw&&(identical(other.eventId, eventId) || other.eventId == eventId)&&(identical(other.orderNo, orderNo) || other.orderNo == orderNo)&&(identical(other.language, language) || other.language == language)&&(identical(other.totalCups, totalCups) || other.totalCups == totalCups)&&(identical(other.orderTime, orderTime) || other.orderTime == orderTime)&&const DeepCollectionEquality().equals(other._items, _items));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _KioskOrderRaw&&(identical(other.eventId, eventId) || other.eventId == eventId)&&(identical(other.orderNo, orderNo) || other.orderNo == orderNo)&&(identical(other.language, language) || other.language == language)&&(identical(other.totalCups, totalCups) || other.totalCups == totalCups)&&(identical(other.orderTime, orderTime) || other.orderTime == orderTime)&&const DeepCollectionEquality().equals(other._items, _items)&&const DeepCollectionEquality().equals(other.orderType, orderType));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,eventId,orderNo,language,totalCups,orderTime,const DeepCollectionEquality().hash(_items));
+int get hashCode => Object.hash(runtimeType,eventId,orderNo,language,totalCups,orderTime,const DeepCollectionEquality().hash(_items),const DeepCollectionEquality().hash(orderType));
 
 @override
 String toString() {
-  return 'KioskOrderRaw(eventId: $eventId, orderNo: $orderNo, language: $language, totalCups: $totalCups, orderTime: $orderTime, items: $items)';
+  return 'KioskOrderRaw(eventId: $eventId, orderNo: $orderNo, language: $language, totalCups: $totalCups, orderTime: $orderTime, items: $items, orderType: $orderType)';
 }
 
 
@@ -263,7 +268,7 @@ abstract mixin class _$KioskOrderRawCopyWith<$Res> implements $KioskOrderRawCopy
   factory _$KioskOrderRawCopyWith(_KioskOrderRaw value, $Res Function(_KioskOrderRaw) _then) = __$KioskOrderRawCopyWithImpl;
 @override @useResult
 $Res call({
- String eventId, String orderNo, String language, int totalCups, String? orderTime, List<KioskOrderItemRaw> items
+ String eventId, String orderNo, String language, int totalCups, String? orderTime, List<KioskOrderItemRaw> items,@JsonKey(name: OrderTypeMapper.field) Object? orderType
 });
 
 
@@ -280,7 +285,7 @@ class __$KioskOrderRawCopyWithImpl<$Res>
 
 /// Create a copy of KioskOrderRaw
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? eventId = null,Object? orderNo = null,Object? language = null,Object? totalCups = null,Object? orderTime = freezed,Object? items = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? eventId = null,Object? orderNo = null,Object? language = null,Object? totalCups = null,Object? orderTime = freezed,Object? items = null,Object? orderType = freezed,}) {
   return _then(_KioskOrderRaw(
 eventId: null == eventId ? _self.eventId : eventId // ignore: cast_nullable_to_non_nullable
 as String,orderNo: null == orderNo ? _self.orderNo : orderNo // ignore: cast_nullable_to_non_nullable
@@ -288,7 +293,7 @@ as String,language: null == language ? _self.language : language // ignore: cast
 as String,totalCups: null == totalCups ? _self.totalCups : totalCups // ignore: cast_nullable_to_non_nullable
 as int,orderTime: freezed == orderTime ? _self.orderTime : orderTime // ignore: cast_nullable_to_non_nullable
 as String?,items: null == items ? _self._items : items // ignore: cast_nullable_to_non_nullable
-as List<KioskOrderItemRaw>,
+as List<KioskOrderItemRaw>,orderType: freezed == orderType ? _self.orderType : orderType ,
   ));
 }
 

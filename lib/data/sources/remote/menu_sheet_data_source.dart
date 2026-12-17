@@ -476,13 +476,30 @@ class MenuSheetDataSource implements IMenuSheetDataSource {
     List<SelectedOption> selectedOptions,
   ) {
     final info = _menuMap[menuNameEN.trim()];
-    if (info == null) return const [];
-    final defaultByOptionNo = {for (final slot in info.optionSlots) slot.optionNo: slot};
+    // if (info == null) return const [];
+    final defaultByOptionNo = {
+      for (final slot in info?.optionSlots ?? const <MenuOptionSlot>[]) slot.optionNo: slot,
+    };
 
     final lines = <MenuIngredient>[];
     for (final sel in selectedOptions) {
-      final option = _optionCatalog[sel.optionNo];
-      if (option == null) continue;
+      // final option = _optionCatalog[sel.optionNo];
+      // if (option == null) continue;
+      final option = info == null ? null : _optionCatalog[sel.optionNo];
+      if (option == null) {
+        // A POS option with no Flow mapping: print its POS name and count
+        // (empty amount → "- {name} x{quantity}", see OrderLabelWidget).
+        final String name = sel.name?.trim() ?? '';
+        if (sel.optionNo.isEmpty && name.isNotEmpty) {
+          lines.add(MenuIngredient(
+            name: name,
+            groupName: '',
+            amount: '',
+            quantity: sel.quantity,
+          ));
+        }
+        continue;
+      }
       final defaultSlot = defaultByOptionNo[sel.optionNo];
       final volume = option.volume.round();
 

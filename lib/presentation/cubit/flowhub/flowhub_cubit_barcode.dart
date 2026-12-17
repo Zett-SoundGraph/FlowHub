@@ -138,26 +138,31 @@ extension _FlowHubCubitBarcodeExtension on FlowHubCubit {
         return;
       }
 
-      _updateSubItemByIndex(
-        order.orderNo,
-        targetIndex,
-        (s) => s.copyWith(
-          status: OrderStatus.ready,
-          progress: 1.0,
-          isExtracting: false,
-          currentStage: 'Complete',
-          // Brewing completes at this scan; the scanner is brewCompletedBy.
-          brewCompletedAt: s.brewCompletedAt ?? DateTime.now(),
-          brewCompletedBy: s.brewCompletedBy ??
-              (event.source.isEmpty ? null : event.source),
-          // Stop the estimated-time gauge timer — otherwise the next tick
-          // would recompute from the (now stale) phase fields and drag this
-          // back down below 1.0 (see _tickGaugePhases).
-          phaseStartedAt: null,
-        ),
-        extraLog: 'Complete QR scanned',
-      );
-      unawaited(this._autoSendOrderReady(order.orderNo, targetIndex));
+      // A food label covers two items (one bag): both go to CALL.
+      for (final int index in order.labelGroupOf(targetIndex)) {
+        _updateSubItemByIndex(
+          order.orderNo,
+          // targetIndex,
+          index,
+          (s) => s.copyWith(
+            status: OrderStatus.ready,
+            progress: 1.0,
+            isExtracting: false,
+            currentStage: 'Complete',
+            // Brewing completes at this scan; the scanner is brewCompletedBy.
+            brewCompletedAt: s.brewCompletedAt ?? DateTime.now(),
+            brewCompletedBy: s.brewCompletedBy ??
+                (event.source.isEmpty ? null : event.source),
+            // Stop the estimated-time gauge timer — otherwise the next tick
+            // would recompute from the (now stale) phase fields and drag this
+            // back down below 1.0 (see _tickGaugePhases).
+            phaseStartedAt: null,
+          ),
+          extraLog: 'Complete QR scanned',
+        );
+        // unawaited(this._autoSendOrderReady(order.orderNo, targetIndex));
+        unawaited(this._autoSendOrderReady(order.orderNo, index));
+      }
     } catch (e) {
       Log.e('FlowHub', 'Complete scan parse error: $e');
     }
@@ -181,11 +186,14 @@ extension _FlowHubCubitBarcodeExtension on FlowHubCubit {
     final SubItem? target = subItemIndex >= 0 && subItemIndex < order.items.length
         ? order.items[subItemIndex]
         : null;
-    if (order.isCancelled || (target?.manual ?? false)) {
+    // if (order.isCancelled || (target?.manual ?? false)) {
+    // Food is never made by a machine either.
+    if (order.isCancelled || (target?.manual ?? false) || (target?.isFood ?? false)) {
       Log.i(
         'FlowHub',
         '${order.orderNo}#${subItemIndex + 1} not sent to the machine '
-        '(${order.isCancelled ? 'cancelled' : 'manual'})',
+        // '(${order.isCancelled ? 'cancelled' : 'manual'})',
+        '(${order.isCancelled ? 'cancelled' : (target?.isFood ?? false) ? 'food' : 'manual'})',
       );
       return;
     }

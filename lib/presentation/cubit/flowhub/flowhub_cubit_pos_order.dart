@@ -54,7 +54,11 @@ extension _FlowHubCubitPosOrderExtension on FlowHubCubit {
       receivedAt: now,
       stateEnteredAt: now,
       items: order.items
-          .map((SubItem item) => item.copyWith(ledColorHex: DrinkLedColors.next()))
+          // .map((SubItem item) => item.copyWith(ledColorHex: DrinkLedColors.next()))
+          // Food gets no guidance light (it never goes to a machine).
+          .map((SubItem item) => item.isFood
+              ? item
+              : item.copyWith(ledColorHex: DrinkLedColors.next()))
           .toList(),
     );
     emit(state.copyWith(orders: <Order>[...state.orders, created]));
@@ -133,7 +137,9 @@ extension _FlowHubCubitPosOrderExtension on FlowHubCubit {
       manufacturingQueueLength: _manufacturingQueue.length,
     ));
     await _persistLiveOrdersNow();
-    unawaited(_notifyOrderCancelled(order.orderNo));
+    // unawaited(_notifyOrderCancelled(order.orderNo));
+    // The pickup table knows the order by its display number.
+    unawaited(_notifyOrderCancelled(order.displayNumber));
     return stage;
   }
 

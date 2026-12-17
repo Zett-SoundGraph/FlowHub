@@ -26,6 +26,7 @@ _Order _$OrderFromJson(Map<String, dynamic> json) => _Order(
       ? null
       : DateTime.parse(json['stateEnteredAt'] as String),
   displayNo: json['displayNo'] as String? ?? '',
+  receiptNo: json['receiptNo'] as String? ?? '',
   channel: json['channel'] as String? ?? '',
   totalAmount: (json['totalAmount'] as num?)?.toInt(),
   currency: json['currency'] as String?,
@@ -35,6 +36,13 @@ _Order _$OrderFromJson(Map<String, dynamic> json) => _Order(
       : DateTime.parse(json['cancelledAt'] as String),
   cancelledBy: json['cancelledBy'] as String?,
   pickedUpBy: json['pickedUpBy'] as String?,
+  orderType:
+      $enumDecodeNullable(
+        _$OrderTypeEnumMap,
+        json['orderType'],
+        unknownValue: OrderType.takeout,
+      ) ??
+      OrderType.takeout,
 );
 
 Map<String, dynamic> _$OrderToJson(_Order instance) => <String, dynamic>{
@@ -49,6 +57,7 @@ Map<String, dynamic> _$OrderToJson(_Order instance) => <String, dynamic>{
   'receivedAt': instance.receivedAt?.toIso8601String(),
   'stateEnteredAt': instance.stateEnteredAt?.toIso8601String(),
   'displayNo': instance.displayNo,
+  'receiptNo': instance.receiptNo,
   'channel': instance.channel,
   'totalAmount': instance.totalAmount,
   'currency': instance.currency,
@@ -56,4 +65,10 @@ Map<String, dynamic> _$OrderToJson(_Order instance) => <String, dynamic>{
   'cancelledAt': instance.cancelledAt?.toIso8601String(),
   'cancelledBy': instance.cancelledBy,
   'pickedUpBy': instance.pickedUpBy,
+  'orderType': _$OrderTypeEnumMap[instance.orderType]!,
+};
+
+const _$OrderTypeEnumMap = {
+  OrderType.takeout: 'takeout',
+  OrderType.dineIn: 'dineIn',
 };

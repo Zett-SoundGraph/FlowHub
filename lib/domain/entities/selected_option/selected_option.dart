@@ -12,6 +12,11 @@ abstract class SelectedOption with _$SelectedOption {
   const factory SelectedOption({
     required String optionNo,
     @Default(1) int quantity,
+    // POS option name (e.g. Smaregi via Flow Cloud). Only set when the option
+    // has no Flow mapping (empty optionNo); printed on the label as-is.
+    // Omitted from JSON when null so existing messages don't change.
+    // ignore: invalid_annotation_target
+    @JsonKey(includeIfNull: false) String? name,
   }) = _SelectedOption;
 
   factory SelectedOption.fromJson(Map<String, dynamic> json) =>

@@ -60,6 +60,7 @@ Map<String, dynamic> _newJson({
   'order': <String, dynamic>{
     'orderNo': 'smaregi-100045',
     'displayNo': displayNo,
+    'receiptNo': '7967382630002',
     'channel': 'SMAREGI',
     'orderTime': '2026-12-15T08:17:36.000+09:00',
     'totalCups': 1,
@@ -98,15 +99,39 @@ Map<String, dynamic> _cancelJson() => <String, dynamic>{
 
 void main() {
   group('PosOrderParser', () {
-    test('reads a NEW order and drops UNMAPPED options', () {
+    // test('reads a NEW order and drops UNMAPPED options', () {
+    test('reads a NEW order; an UNMAPPED option keeps only its name', () {
       final PosOrderMessage m = PosOrderParser.parse(_newJson());
       expect(m.error, isNull);
       expect(m.type, PosOrderMessageType.newOrder);
       expect(m.order!.displayNo, '0045');
+      expect(m.order!.receiptNo, '7967382630002');
       expect(m.order!.channel, 'SMAREGI');
       expect(m.order!.totalAmount, 500);
-      expect(m.order!.items.single.selectedOptions.single.optionNo, 'OP.11');
+      // expect(m.order!.items.single.selectedOptions.single.optionNo, 'OP.11');
+      expect(m.order!.items.single.selectedOptions.first.optionNo, 'OP.11');
+      expect(m.order!.items.single.selectedOptions.last.optionNo, '');
+      expect(m.order!.items.single.selectedOptions.last.name, '?');
       expect(m.order!.items.single.manual, isFalse);
+    });
+
+    test('a POS item with name, no skuNo and quantity 2 is two manual cups', () {
+      final PosOrderMessage m = PosOrderParser.parse(_newJson(
+        item: <String, dynamic>{
+          'name': 'Americano',
+          'skuNo': null,
+          'quantity': 2,
+          'options': <Map<String, dynamic>>[
+            <String, dynamic>{'name': 'Extra Shot', 'optionNo': null, 'quantity': 1},
+          ],
+        },
+      ));
+      expect(m.error, isNull);
+      expect(m.order!.items.length, 2);
+      expect(m.order!.items.first.menuName, 'Americano');
+      expect(m.order!.items.first.manual, isTrue);
+      expect(m.order!.items.first.selectedOptions.single.name, 'Extra Shot');
+      expect(m.order!.items.first.selectedOptions.single.optionNo, '');
     });
 
     test('an UNMAPPED SKU becomes a manual cup', () {

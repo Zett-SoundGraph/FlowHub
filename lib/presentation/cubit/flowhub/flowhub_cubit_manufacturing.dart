@@ -423,6 +423,10 @@ extension _FlowHubCubitManufacturingExtension on FlowHubCubit {
     final order = state.orders[orderIndex];
     if (subItemIndex >= order.items.length) return;
     final subItem = order.items[subItemIndex];
+    if (!order.usesPickupTable) {
+      // CompleteCookingUseCase sends nothing for it; logged here for QA.
+      Log.i('FlowHub', 'ORDER_READY skipped for dine-in $orderNo#${subItemIndex + 1}');
+    }
     (await _completeCooking((order: order, subItem: subItem))).fold(
       (e) => Log.e('FlowHub', 'Auto order-ready failed for $orderNo: ${e.message}'),
       (_) {},

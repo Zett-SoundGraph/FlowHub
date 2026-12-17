@@ -184,7 +184,8 @@ class FlowHubOrderListItem extends StatelessWidget {
                           SizedBox(
                             width: 46 * scale,
                             child: Text(
-                              splitOrderNoForDisplay(order.orderNo).prefix,
+                              // splitOrderNoForDisplay(order.orderNo).prefix,
+                              splitOrderNoForDisplay(order.displayNumber).prefix,
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.visible,
@@ -204,7 +205,8 @@ class FlowHubOrderListItem extends StatelessWidget {
                           SizedBox(
                             width: 126 * scale,
                             child: Text(
-                              splitOrderNoForDisplay(order.orderNo).number,
+                              // splitOrderNoForDisplay(order.orderNo).number,
+                              splitOrderNoForDisplay(order.displayNumber).number,
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.visible,
