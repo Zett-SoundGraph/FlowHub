@@ -277,20 +277,20 @@ packages:
     dependency: transitive
     description:
       path: "packages/flow_ipc_protocol"
-      ref: "features/communicate-ipc-flow-app"
-      resolved-ref: "6eb27c0dbd19338b6def010eebfc6a4b311c0f45"
+      ref: dbdff838acb895d73568e49cd390cc033b1ca3cc
+      resolved-ref: dbdff838acb895d73568e49cd390cc033b1ca3cc
       url: "git@soundgraph:SoundGraph-Value-Creation-Group/FlowUpdater.git"
     source: git
-    version: "1.0.0"
+    version: "0.12.261202+26120201"
   flow_updater_sdk:
     dependency: "direct main"
     description:
       path: "packages/flow_updater_sdk"
-      ref: "features/communicate-ipc-flow-app"
-      resolved-ref: "6eb27c0dbd19338b6def010eebfc6a4b311c0f45"
+      ref: dbdff838acb895d73568e49cd390cc033b1ca3cc
+      resolved-ref: dbdff838acb895d73568e49cd390cc033b1ca3cc
       url: "git@soundgraph:SoundGraph-Value-Creation-Group/FlowUpdater.git"
     source: git
-    version: "1.0.0"
+    version: "0.12.261202+26120201"
   flutter:
     dependency: "direct main"
     description: flutter
