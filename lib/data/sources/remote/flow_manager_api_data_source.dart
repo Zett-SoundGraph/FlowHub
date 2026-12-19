@@ -34,6 +34,15 @@ abstract interface class IFlowManagerApiDataSource {
     required String reason,
     required List<Map<String, dynamic>> orders,
   });
+
+  /// `PUT /api/v2/rest/clone/hub-role?id=` with `{hubRole}` (`LEADER` /
+  /// `FOLLOWER`). Returns the role FlowManager now holds for the Hub, or
+  /// `null` for `status: noData` (unknown CloneID). Errors throw like
+  /// [syncOrders] (400: bad hubRole, 409: not a FLOW_HUB or no store).
+  Future<String?> putHubRole({
+    required String cloneId,
+    required String hubRole,
+  });
 }
 
 @Singleton(as: IFlowManagerApiDataSource)
@@ -113,6 +122,42 @@ class FlowManagerApiDataSource implements IFlowManagerApiDataSource {
     return results is List
         ? results.whereType<Map<String, dynamic>>().toList()
         : const <Map<String, dynamic>>[];
+  }
+
+  @override
+  Future<String?> putHubRole({
+    required String cloneId,
+    required String hubRole,
+  }) async {
+    final Map<String, dynamic>? data = await _dataOrNull(
+      () => _dio.put<Map<String, dynamic>>(
+        '/api/v2/rest/clone/hub-role',
+        queryParameters: <String, dynamic>{'id': cloneId},
+        data: <String, dynamic>{'hubRole': hubRole},
+      ),
+    );
+    return data?['hubRole']?.toString();
+  }
+
+  /// Like [_data], but `null` for FlowManager's `status: noData` instead of
+  /// an error. Takes the request as a callback, so nothing is sent while the
+  /// API is not configured.
+  Future<Map<String, dynamic>?> _dataOrNull(
+    Future<Response<Map<String, dynamic>>> Function() send,
+  ) async {
+    if (!CloudConstants.isApiConfigured) {
+      throw const BaseException(
+        message: 'FLOW_MANAGER_API_URL / FLOW_MANAGER_API_KEY not set',
+      );
+    }
+    final Response<Map<String, dynamic>> response;
+    try {
+      response = await send();
+    } on DioException catch (e) {
+      return _data(Future<Response<Map<String, dynamic>>>.error(e));
+    }
+    if (response.data?['status'] == 'noData') return null;
+    return _data(Future<Response<Map<String, dynamic>>>.value(response));
   }
 
   /// 1. Fails fast when the API URL or key is not configured.

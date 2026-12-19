@@ -15,6 +15,8 @@ class FlowHubNavigationDrawer extends StatelessWidget {
   final VoidCallback onPickupTableTheme;
   // Flow Installation (Update Manager); null hides the row (followers).
   final VoidCallback? onUpdateManager;
+  // Device Setting (leader / follower role).
+  final VoidCallback onDeviceSetting;
   final VoidCallback onCalibration;
   final VoidCallback onReboot;
   final Future<void> Function() onRecipeSync;
@@ -30,6 +32,7 @@ class FlowHubNavigationDrawer extends StatelessWidget {
     required this.onNudofControl,
     required this.onPickupTableTheme,
     this.onUpdateManager,
+    required this.onDeviceSetting,
     required this.onCalibration,
     required this.onReboot,
     required this.onRecipeSync,
@@ -158,6 +161,20 @@ class FlowHubNavigationDrawer extends StatelessWidget {
                   onTap: onUpdateManager!,
                 ),
               ),
+            // Last row; moves up into Update Manager's slot when that is
+            // hidden (followers).
+            Positioned(
+              left: 0,
+              top: (onUpdateManager != null ? 762 : 632) * scale,
+              child: _DrawerRow(
+                scale: scale,
+                iconAsset: 'assets/images/flowhub.png',
+                iconWidth: 37,
+                iconHeight: 30,
+                label: 'Device Setting',
+                onTap: onDeviceSetting,
+              ),
+            ),
             Positioned(
               left: 48 * scale,
               bottom: 76 * scale + (98 * scale + 24 * scale) * 2,

@@ -19,6 +19,8 @@ import 'package:mqtt_client/mqtt_server_client.dart';
 
 abstract interface class IMqttDataSource {
   Stream<bool> get connectionStream;
+  /// Whether the local broker is connected right now.
+  bool get isConnected;
   // Stream<({String orderNo, String menuName})> get pickupCompleteStream;
   /// `beta/pickuptable/pickup`; [source] is the sending device (see
   /// eventSource), empty when unknown.
@@ -44,6 +46,9 @@ abstract interface class IMqttDataSource {
   /// calibration screen moved onto MQTT too.
   Stream<String> get calibrationStatusStream;
   Map<String, DateTime> get fleetLastSeen;
+  /// Like [fleetLastSeen], but only from live (not retained) heartbeats: a
+  /// retained one is replayed on subscribe even for a device that is gone.
+  Map<String, DateTime> get fleetLiveLastSeen;
   Future<void> connect();
   /// Leader-only: tells the pickup table to enter calibration mode
   /// (beta/flowhub/pickuptable, type=START_CALIBRATION). displayModel/
@@ -260,6 +265,7 @@ class MqttDataSource implements IMqttDataSource {
   /// Last-seen timestamp per deviceId, keyed by the heartbeat topic's device
   /// suffix. Seeded immediately from retained heartbeat messages on connect.
   final Map<String, DateTime> _fleetLastSeen = {};
+  final Map<String, DateTime> _fleetLiveLastSeen = {};
 
   // beta/kiosk/order is subscribed at-least-once, so the same event can be
   // redelivered — eventId is the spec's own dedup key. Bounded (rather than
@@ -374,6 +380,14 @@ class MqttDataSource implements IMqttDataSource {
 
   @override
   Map<String, DateTime> get fleetLastSeen => Map.unmodifiable(_fleetLastSeen);
+
+  @override
+  bool get isConnected =>
+      _client?.connectionStatus?.state == MqttConnectionState.connected;
+
+  @override
+  Map<String, DateTime> get fleetLiveLastSeen =>
+      Map.unmodifiable(_fleetLiveLastSeen);
 
   /// Connects to the local MQTT broker and subscribes to role-appropriate
   /// topics.
@@ -740,6 +754,9 @@ class MqttDataSource implements IMqttDataSource {
               event.topic.substring(_topicHeartbeatPrefix.length);
           final timestamp = DateTime.now();
           _fleetLastSeen[deviceId] = timestamp;
+          if (!(message.header?.retain ?? false)) {
+            _fleetLiveLastSeen[deviceId] = timestamp;
+          }
           _fleetHeartbeatController.add((
             deviceId: deviceId,
             timestamp: timestamp,

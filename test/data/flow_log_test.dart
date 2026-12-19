@@ -43,7 +43,12 @@ class _FakeMqtt implements ICloudMqttDataSource {
   void subscribe(String topic) => subscribed.add(topic);
 
   @override
-  bool publish(String topic, Map<String, dynamic> payload) {
+  // bool publish(String topic, Map<String, dynamic> payload) {
+  bool publish(
+    String topic,
+    Map<String, dynamic> payload, {
+    bool retain = false,
+  }) {
     if (!isConnected) return false;
     published.add((topic: topic, payload: payload));
     return true;

@@ -13,6 +13,8 @@ import 'package:flowhub/presentation/cubit/index.dart';
 import 'package:flowhub/presentation/enums/index.dart';
 import 'package:flowhub/presentation/screens/caye_management_screen/caye_management_screen.dart';
 import 'package:flowhub/presentation/screens/device_management_screen/device_management_screen.dart';
+import 'package:flowhub/presentation/screens/device_setting_screen/device_setting_screen.dart';
+import 'package:flowhub/presentation/cubit/device_setting/device_setting_cubit.dart';
 import 'package:flowhub/presentation/screens/nudof_management_screen/nudof_management_screen.dart';
 import 'package:flowhub/presentation/screens/pickup_table_theme_screen/pickup_table_theme_screen.dart';
 import 'package:flowhub/presentation/cubit/update_manager/update_manager_cubit.dart';
@@ -59,6 +61,9 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
   void initState() {
     super.initState();
     _cubit = getIt<FlowHubCubit>();
+    if (FlowHubIdentity.steppedDownAtStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showSteppedDown());
+    }
     if (FlowHubIdentity.role == FlowHubRole.leader) {
       _startUpdateReminder();
       _posCancelSubscription = _cubit.posCancelAlerts.listen(_showPosCancelAlert);
@@ -174,6 +179,31 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
         content: Text(
           '${rejection.count} MQTT log(s) could not be synced to Flow Manager',
         ),
+      ),
+    );
+  }
+
+  /// This Hub was set as the Leader but another Leader was already online at
+  /// start (a Follower promoted while this one was down), so it runs as a
+  /// Follower. Stays until dismissed, as staff should know.
+  void _showSteppedDown() {
+    if (!mounted) {
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('Started as Follower'),
+        content: const Text(
+          'Another FlowHub is already the Leader, so this FlowHub was '
+          'changed to Follower.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('OK'),
+          ),
+        ],
       ),
     );
   }
@@ -373,6 +403,9 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                           searchCommitted: _searchCommitted,
                           onSearchFieldTap: _editSearch,
                           onCloseSearch: _closeSearch,
+                          roleLabel: FlowHubIdentity.role == FlowHubRole.leader
+                              ? 'Leader'
+                              : 'Follower',
                         ),
                         FlowHubStatusTabBar(
                           scale: scale,
@@ -625,6 +658,25 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                                     _openUpdateManager();
                                   }
                                 : null,
+                        onDeviceSetting: () {
+                          setState(() => _isDrawerOpen = false);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              // FlowHubCubit re-provided (as above) for the
+                              // restart that applies a changed role.
+                              builder: (_) => MultiBlocProvider(
+                                providers: [
+                                  BlocProvider.value(value: _cubit),
+                                  BlocProvider(
+                                    create: (_) => getIt<DeviceSettingCubit>(),
+                                  ),
+                                ],
+                                child: const DeviceSettingScreen(),
+                              ),
+                            ),
+                          );
+                        },
                         onRecipeSync: () => _cubit.syncRecipeData(),
                         onCalibration: () {
                           setState(() => _isDrawerOpen = false);

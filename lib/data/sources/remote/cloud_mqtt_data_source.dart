@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flowhub/core/constants/cloud_constants.dart';
+import 'package:flowhub/core/utils/cloud_format.dart';
 import 'package:flowhub/core/utils/log.dart';
 import 'package:flowhub/core/utils/mqtt_tls.dart';
 import 'package:flowhub/domain/entities/cloud/cloud_identity.dart';
@@ -42,9 +43,14 @@ abstract interface class ICloudMqttDataSource {
   /// reconnect.
   void subscribe(String topic);
 
-  /// Publishes [payload] as JSON at QoS 1.
+  /// Publishes [payload] as JSON at QoS 1, retained when [retain].
   /// Returns `false` when not connected (the caller keeps it for a resend).
-  bool publish(String topic, Map<String, dynamic> payload);
+  // bool publish(String topic, Map<String, dynamic> payload);
+  bool publish(
+    String topic,
+    Map<String, dynamic> payload, {
+    bool retain = false,
+  });
 }
 
 @Singleton(as: ICloudMqttDataSource)
@@ -147,6 +153,7 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
     client.onConnected = () {
       if (!isCurrent()) return;
       Log.i(_tag, 'Connected (${CloudConstants.mqttHost}) as $clientId');
+      _publishStatus(client, identity, online: true);
       _connectionController.add(true);
     };
     client.onDisconnected = () {
@@ -164,15 +171,29 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
     client.onAutoReconnected = () {
       if (!isCurrent()) return;
       Log.i(_tag, 'Auto-reconnected');
+      _publishStatus(client, identity, online: true);
       _subscribeAll(client);
       _connectionController.add(true);
     };
+    // client.connectionMessage = MqttConnectMessage()
+    //     .withClientIdentifier(clientId)
+    //     .authenticateAs(
+    //       CloudConstants.mqttUsername,
+    //       CloudConstants.mqttPassword,
+    //     );
+    // Last Will: the broker marks this Hub OFFLINE (retained) on its own
+    // when the connection drops uncleanly (power cut, network loss), so the
+    // cloud sees a leader go down without waiting for it.
     client.connectionMessage = MqttConnectMessage()
         .withClientIdentifier(clientId)
         .authenticateAs(
           CloudConstants.mqttUsername,
           CloudConstants.mqttPassword,
-        );
+        )
+        .withWillTopic(_statusTopic(identity))
+        .withWillMessage(jsonEncode(_statusPayload(identity, online: false)))
+        .withWillQos(MqttQos.atLeastOnce)
+        .withWillRetain();
     // Persistent session (no startClean()): the broker keeps the QoS 1
     // subscriptions and queues every message while the Hub is offline.
     _client = client;
@@ -206,13 +227,57 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
   }
 
   @override
-  bool publish(String topic, Map<String, dynamic> payload) {
+  // bool publish(String topic, Map<String, dynamic> payload) {
+  bool publish(
+    String topic,
+    Map<String, dynamic> payload, {
+    bool retain = false,
+  }) {
     final MqttServerClient? client = _client;
     if (client == null || !isConnected) return false;
     final MqttClientPayloadBuilder builder = MqttClientPayloadBuilder()
       ..addUTF8String(jsonEncode(payload));
-    client.publishMessage(topic, MqttQos.atLeastOnce, builder.payload!);
+    // client.publishMessage(topic, MqttQos.atLeastOnce, builder.payload!);
+    client.publishMessage(
+      topic,
+      MqttQos.atLeastOnce,
+      builder.payload!,
+      retain: retain,
+    );
     return true;
+  }
+
+  static String _statusTopic(CloudIdentity identity) =>
+      '${identity.hubTopicPrefix}/status';
+
+  /// `occurredAt` only when ONLINE: the OFFLINE one is the Last Will, built
+  /// at connect time, so its time would be wrong.
+  static Map<String, dynamic> _statusPayload(
+    CloudIdentity identity, {
+    required bool online,
+  }) =>
+      <String, dynamic>{
+        'schemaVersion': 1,
+        'storeId': identity.storeId,
+        'hubId': identity.hubId,
+        'status': online ? 'ONLINE' : 'OFFLINE',
+        if (online) 'occurredAt': CloudFormat.timestamp(DateTime.now()),
+      };
+
+  /// Retained ONLINE on every (re)connect, replacing the Last Will's OFFLINE.
+  void _publishStatus(
+    MqttServerClient client,
+    CloudIdentity identity, {
+    required bool online,
+  }) {
+    final MqttClientPayloadBuilder builder = MqttClientPayloadBuilder()
+      ..addUTF8String(jsonEncode(_statusPayload(identity, online: online)));
+    client.publishMessage(
+      _statusTopic(identity),
+      MqttQos.atLeastOnce,
+      builder.payload!,
+      retain: true,
+    );
   }
 
   void _subscribeAll(MqttServerClient client) {

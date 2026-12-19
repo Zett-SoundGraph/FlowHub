@@ -20,6 +20,7 @@ import '../../data/repositories/device_repository_impl.dart' as _i34;
 import '../../data/repositories/flow_installation_repository_impl.dart'
     as _i703;
 import '../../data/repositories/flow_log_repository_impl.dart' as _i330;
+import '../../data/repositories/hub_role_repository_impl.dart' as _i734;
 import '../../data/repositories/machine_repository_impl.dart' as _i1003;
 import '../../data/repositories/menu_repository_impl.dart' as _i668;
 import '../../data/repositories/mqtt_log_recorder.dart' as _i1000;
@@ -33,6 +34,7 @@ import '../../data/repositories/pos_order_repository_impl.dart' as _i130;
 import '../../data/repositories/printer_repository_impl.dart' as _i514;
 import '../../data/repositories/receipt_printer_repository_impl.dart' as _i211;
 import '../../data/sources/local/caye_key_data_source.dart' as _i819;
+import '../../data/sources/local/hub_role_data_source.dart' as _i30;
 import '../../data/sources/local/mqtt_log_local_data_source.dart' as _i761;
 import '../../data/sources/local/order_history_data_source.dart' as _i871;
 import '../../data/sources/local/order_local_data_source.dart' as _i146;
@@ -55,6 +57,7 @@ import '../../domain/repositories/cloud_repository.dart' as _i882;
 import '../../domain/repositories/device_repository.dart' as _i454;
 import '../../domain/repositories/flow_installation_repository.dart' as _i597;
 import '../../domain/repositories/flow_log_repository.dart' as _i510;
+import '../../domain/repositories/hub_role_repository.dart' as _i857;
 import '../../domain/repositories/index.dart' as _i445;
 import '../../domain/repositories/machine_repository.dart' as _i958;
 import '../../domain/repositories/menu_repository.dart' as _i196;
@@ -86,6 +89,7 @@ import '../../domain/usecases/fill_pickup_table_test_grid_usecase.dart'
 import '../../domain/usecases/get_caye_api_key_usecase.dart' as _i1017;
 import '../../domain/usecases/get_fleet_snapshot_usecase.dart' as _i26;
 import '../../domain/usecases/get_label_options_usecase.dart' as _i208;
+import '../../domain/usecases/get_leader_status_usecase.dart' as _i236;
 import '../../domain/usecases/get_machine_connection_snapshot_usecase.dart'
     as _i849;
 import '../../domain/usecases/get_menu_info_by_sku_usecase.dart' as _i212;
@@ -138,6 +142,7 @@ import '../../domain/usecases/reconnect_printer_usecase.dart' as _i593;
 import '../../domain/usecases/reset_pickup_table_theme_usecase.dart' as _i53;
 import '../../domain/usecases/resolve_menu_options_usecase.dart' as _i617;
 import '../../domain/usecases/restart_app_usecase.dart' as _i703;
+import '../../domain/usecases/save_hub_role_usecase.dart' as _i474;
 import '../../domain/usecases/send_cancel_command_usecase.dart' as _i622;
 import '../../domain/usecases/send_cleaning_command_usecase.dart' as _i682;
 import '../../domain/usecases/send_extraction_history_usecase.dart' as _i819;
@@ -152,6 +157,8 @@ import '../../domain/usecases/set_nudof_power_usecase.dart' as _i875;
 import '../../domain/usecases/start_calibration_usecase.dart' as _i583;
 import '../../domain/usecases/sync_recipe_data_usecase.dart' as _i248;
 import '../../presentation/cubit/caye/caye_management_cubit.dart' as _i776;
+import '../../presentation/cubit/device_setting/device_setting_cubit.dart'
+    as _i836;
 import '../../presentation/cubit/fleet_monitor/fleet_monitor_cubit.dart'
     as _i102;
 import '../../presentation/cubit/flowhub/flowhub_cubit.dart' as _i112;
@@ -422,6 +429,15 @@ _i174.GetIt $initGetIt(
   gh.factory<_i537.PrintReceiptUseCase>(
     () => _i537.PrintReceiptUseCase(gh<_i85.ReceiptPrinterRepository>()),
   );
+  gh.singleton<_i857.HubRoleRepository>(
+    () => _i734.HubRoleRepositoryImpl(
+      gh<_i30.IHubRoleDataSource>(),
+      gh<_i126.IMqttDataSource>(),
+      gh<_i772.ICloudMqttDataSource>(),
+      gh<_i401.IFlowManagerApiDataSource>(),
+      gh<_i454.DeviceRepository>(),
+    ),
+  );
   gh.factory<_i293.ClearPickupTableTestGridUseCase>(
     () => _i293.ClearPickupTableTestGridUseCase(gh<_i507.OrderRepository>()),
   );
@@ -527,6 +543,12 @@ _i174.GetIt $initGetIt(
   gh.factory<_i248.SyncRecipeDataUseCase>(
     () => _i248.SyncRecipeDataUseCase(gh<_i196.MenuRepository>()),
   );
+  gh.factory<_i236.GetLeaderStatusUseCase>(
+    () => _i236.GetLeaderStatusUseCase(gh<_i857.HubRoleRepository>()),
+  );
+  gh.factory<_i474.SaveHubRoleUseCase>(
+    () => _i474.SaveHubRoleUseCase(gh<_i857.HubRoleRepository>()),
+  );
   gh.factory<_i776.CayeManagementCubit>(
     () => _i776.CayeManagementCubit(
       observeMachineConnection: gh<_i847.ObserveMachineConnectionUseCase>(),
@@ -566,6 +588,12 @@ _i174.GetIt $initGetIt(
       getOnlineSnapshot: gh<_i193.GetNudofOnlineSnapshotUseCase>(),
       observePower: gh<_i993.ObserveNudofPowerUseCase>(),
       setPower: gh<_i875.SetNudofPowerUseCase>(),
+    ),
+  );
+  gh.factory<_i836.DeviceSettingCubit>(
+    () => _i836.DeviceSettingCubit(
+      gh<_i474.SaveHubRoleUseCase>(),
+      gh<_i236.GetLeaderStatusUseCase>(),
     ),
   );
   gh.lazySingleton<_i510.FlowLogRepository>(

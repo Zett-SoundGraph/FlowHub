@@ -48,7 +48,12 @@ class _FakeMqtt implements ICloudMqttDataSource {
   void subscribe(String topic) => subscribed.add(topic);
 
   @override
-  bool publish(String topic, Map<String, dynamic> payload) {
+  // bool publish(String topic, Map<String, dynamic> payload) {
+  bool publish(
+    String topic,
+    Map<String, dynamic> payload, {
+    bool retain = false,
+  }) {
     if (!isConnected) return false;
     published.add((topic: topic, payload: payload));
     return true;
@@ -81,6 +86,12 @@ class _FakeApi implements IFlowManagerApiDataSource {
   Future<Map<String, dynamic>> requestUpdate(
     List<({String deviceId, int? versionId})> devices,
   ) async => <String, dynamic>{};
+
+  @override
+  Future<String?> putHubRole({
+    required String cloneId,
+    required String hubRole,
+  }) async => hubRole;
 
   @override
   Future<List<Map<String, dynamic>>> syncOrders({
