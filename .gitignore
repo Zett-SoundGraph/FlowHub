@@ -50,6 +50,7 @@ macos/Flutter/ephemeral/
 
 # Local secrets (see env.example.json for the template)
 env.json
+env.prod.json
 
 # Runtime-generated diagnostic/audit logs (DiagLogger, MqttOrderAuditLogger)
 diag_log_*.txt

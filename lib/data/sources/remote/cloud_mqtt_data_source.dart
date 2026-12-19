@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flowhub/core/constants/cloud_constants.dart';
 import 'package:flowhub/core/utils/log.dart';
+import 'package:flowhub/core/utils/mqtt_tls.dart';
 import 'package:flowhub/domain/entities/cloud/cloud_identity.dart';
 import 'package:injectable/injectable.dart';
 import 'package:mqtt_client/mqtt_client.dart';
@@ -90,8 +92,8 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
   /// 2. Drops the old client (also under the same identity, so two clients
   ///    never share one client ID), and announces a changed identity on
   ///    [identityStream] (topic owners re-subscribe from it).
-  /// 3. Connects with a persistent session (no clean start) and auto
-  ///    reconnect; a failed first attempt retries every [_retryInterval].
+  /// 3. Connects (over TLS on port 8883, see [MqttTls]) with a persistent
+  ///    session (no clean start) and auto reconnect; a failed first attempt retries every [_retryInterval].
   /// 4. Subscribes every registered topic and starts routing messages.
   @override
   Future<void> connect(CloudIdentity identity) async {
@@ -104,6 +106,11 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
       Log.w(_tag, 'CLOUD_MQTT_HOST not set — cloud connection disabled');
       return;
     }
+    // Loaded before the old client is dropped: from there on, dropping it and
+    // creating the new one must not be split by another wait.
+    final SecurityContext? tls = MqttTls.isSecurePort(CloudConstants.mqttPort)
+        ? await MqttTls.load()
+        : null;
     if (_clientId == clientId && isConnected) return;
     _retryTimer?.cancel();
     // if (_clientId != clientId) {
@@ -125,6 +132,10 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
       clientId,
     );
     client.port = CloudConstants.mqttPort;
+    if (tls != null) {
+      client.secure = true;
+      client.securityContext = tls;
+    }
     client.keepAlivePeriod = _keepAliveSeconds;
     client.disconnectOnNoResponsePeriod = _noResponseSeconds;
     client.autoReconnect = true;
