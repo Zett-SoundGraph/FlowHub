@@ -22,6 +22,8 @@ class FlowHubTopBar extends StatelessWidget {
   final bool searchCommitted;
   final VoidCallback onSearchFieldTap;
   final VoidCallback onCloseSearch;
+  /// "Leader" / "Follower", shown right of the menu button; null hides it.
+  final String? roleLabel;
 
   const FlowHubTopBar({
     super.key,
@@ -34,6 +36,7 @@ class FlowHubTopBar extends StatelessWidget {
     required this.searchCommitted,
     required this.onSearchFieldTap,
     required this.onCloseSearch,
+    this.roleLabel,
   });
 
   static const _weekdayNames = [
@@ -121,6 +124,28 @@ class FlowHubTopBar extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (roleLabel != null)
+                  Positioned(
+                    // Right of the menu button, or of the search button
+                    // when search is enabled.
+                    left: (kSearchFeatureEnabled
+                            ? 42 + 36 + 49.05 + 41.35 + 32
+                            : 42 + 36 + 32) *
+                        scale,
+                    top: 23 * scale,
+                    child: Text(
+                      roleLabel!,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontFamily: flowhubFontFamily,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 28 * scale,
+                        height: 42 / 28,
+                        letterSpacing: -0.28 * scale,
+                        color: FlowHubColors.orderNoText,
+                      ),
+                    ),
+                  ),
                 if (kSearchFeatureEnabled)
                   Positioned(
                     left: (42 + 36 + 49.05) * scale,

@@ -9,6 +9,8 @@ import 'package:flowhub/core/env/env.dart';
 import 'package:flowhub/data/network/common_interceptor.dart';
 import 'package:flowhub/data/network/rest_client.dart';
 import 'package:flowhub/data/platform/flow_updater_service.dart';
+import 'package:flowhub/data/sources/local/hub_role_data_source.dart';
+import 'package:flowhub/data/sources/remote/leader_probe_data_source.dart';
 import 'package:flowhub/domain/repositories/menu_repository.dart';
 
 export 'package:flowhub/core/di/service_locator.dart';
@@ -30,7 +32,25 @@ Future<void> setupLocator(Env env) async {
   // own IP — must happen before anything reads NetworkConstants.mqttDeviceId
   // (MQTT doesn't connect until FlowHubCubit initializes post-runApp, but
   // resolving it this early keeps the identity settled before DI wiring).
-  await FlowHubIdentity.resolve();
+  // await FlowHubIdentity.resolve();
+  // The role saved on the Device Setting screen comes first; registered by
+  // hand (like FlowUpdaterService) since it is needed before the graph.
+  final IHubRoleDataSource hubRoleDataSource = HubRoleDataSource();
+  getIt.registerSingleton<IHubRoleDataSource>(hubRoleDataSource);
+  await FlowHubIdentity.resolve(savedRole: await hubRoleDataSource.readRole());
+  // A leader that was down while a follower got promoted steps down here,
+  // before it connects as `flowhub-leader` (adds up to ~6 s to a leader's
+  // start; followers skip it).
+  if (FlowHubIdentity.role == FlowHubRole.leader &&
+      await LeaderProbeDataSource().isLeaderOnline()) {
+    try {
+      await hubRoleDataSource.saveRole(FlowHubRole.follower);
+    } catch (_) {
+      // Still runs as a follower this time; checked again at the next start.
+    }
+    await FlowHubIdentity.resolve(savedRole: FlowHubRole.follower);
+    FlowHubIdentity.steppedDownAtStart = true;
+  }
 
   Dio dio = Dio();
   dio.interceptors.add(CommonInterceptor());

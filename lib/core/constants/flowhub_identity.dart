@@ -28,7 +28,32 @@ class FlowHubIdentity {
   static String deviceId = 'flowhub-unresolved';
   static String deviceName = 'FlowHub-Unresolved';
 
-  static Future<void> resolve() async {
+  /// Whether [role] came from the Device Setting screen (saved on this
+  /// device) rather than from the build or the IP.
+  static bool isRoleFromSetting = false;
+
+  /// Set when this Hub was to start as the leader but found another leader
+  /// already online, and so started as a follower (see setupLocator).
+  static bool steppedDownAtStart = false;
+
+  /// The leader's local device ID (MQTT client ID / heartbeat suffix); the
+  /// Device Setting screen looks for its heartbeat before allowing a second
+  /// leader.
+  static const String leaderDeviceId = 'flowhub-leader';
+
+  // static Future<void> resolve() async {
+  /// 1. [savedRole] (Device Setting) wins: the IP alone put the wrong unit in
+  ///    charge once two units' addresses were swapped (2026-12-19).
+  /// 2. Otherwise the build-time role, then the IP, as before.
+  static Future<void> resolve({FlowHubRole? savedRole}) async {
+    if (savedRole != null) {
+      final octet = await _detectLastOctet();
+      _applySavedRole(savedRole, octet);
+      isRoleFromSetting = true;
+      Log.d(_tag, 'Resolved identity from Device Setting ($savedRole, IP octet=$octet): deviceId=$deviceId');
+      return;
+    }
+
     if (_applyKnownRole(_buildTimeRole)) {
       Log.d(_tag, 'Resolved identity from build-time FLOWHUB_ROLE="$_buildTimeRole": deviceId=$deviceId');
       return;
@@ -59,6 +84,27 @@ class FlowHubIdentity {
     );
   }
 
+  /// Applies a role chosen on the Device Setting screen. The leader is always
+  /// `flowhub-leader`. A follower keeps its numbered ID on .201/.202 (as with
+  /// the IP rule), elsewhere it is numbered by its IP octet, so two followers
+  /// never share a local MQTT client ID or heartbeat topic.
+  static void _applySavedRole(FlowHubRole savedRole, int? octet) {
+    if (savedRole == FlowHubRole.leader) {
+      _applyKnownRole('leader');
+      return;
+    }
+    final knownFollower = switch (octet) {
+      201 => 'follower01',
+      202 => 'follower02',
+      _ => null,
+    };
+    if (knownFollower != null && _applyKnownRole(knownFollower)) return;
+    role = FlowHubRole.follower;
+    final suffix = octet?.toString() ?? 'unknown';
+    deviceId = 'flowhub-follower-$suffix';
+    deviceName = 'FlowHub Follower $suffix';
+  }
+
   /// Applies [roleName] ('leader'/'follower01'/'follower02') if recognized,
   /// returning whether it matched. The single source of truth for what each
   /// of the 3 deployed units is actually called.
@@ -73,7 +119,8 @@ class FlowHubIdentity {
         // protocol. deviceName is the free-form "pretty" display label —
         // see the Fixed identity / Display label doc comment pattern this
         // mirrors in pickup_table/app_constants.dart etc.
-        deviceId = 'flowhub-leader';
+        // deviceId = 'flowhub-leader';
+        deviceId = leaderDeviceId;
         deviceName = 'FlowHub Leader';
         return true;
       case 'follower01':
