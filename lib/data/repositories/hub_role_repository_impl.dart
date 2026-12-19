@@ -77,7 +77,7 @@ class HubRoleRepositoryImpl implements HubRoleRepository {
   }
 
   /// Sends the pending report, if any.
-  /// 1. No CloneID yet (device record not read or not registered): waits
+  /// 1. Not registered to a store yet (or the record can't be read): waits
   ///    for the next retry or `device.changed`.
   /// 2. Network error, 429 or 5xx: retries in [_retryInterval].
   /// 3. Anything else (sent, 400, 409, noData, API not configured): done.
@@ -90,9 +90,9 @@ class HubRoleRepositoryImpl implements HubRoleRepository {
       final FlowHubRole? role = await _roleSource.readPendingReport();
       if (role == null) return;
       final String hubRole = role.name.toUpperCase();
-      final String cloneId = await _cloneId();
-      if (cloneId.isEmpty) {
-        Log.w(_tag, 'hub-role $hubRole waits for the device ID');
+      final String? cloneId = await _registeredCloneId();
+      if (cloneId == null) {
+        Log.w(_tag, 'hub-role $hubRole waits for the device registration');
         _scheduleRetry();
         return;
       }
@@ -133,14 +133,18 @@ class HubRoleRepositoryImpl implements HubRoleRepository {
     }
   }
 
-  /// The FlowUpdater device ID (CloneID); empty when it can't be read yet.
-  Future<String> _cloneId() async {
+  /// The CloneID, once the device is registered to a store; `null` before
+  /// that, or when the record can't be read. FlowUpdater generates a device
+  /// ID even for an unregistered device, so a non-empty ID alone is not
+  /// enough: the same check as the Flow Cloud session
+  /// ([CloudIdentity.fromDevice]).
+  Future<String?> _registeredCloneId() async {
     try {
       final Device device = await _devices.getDeviceInfo();
-      return device.deviceId;
+      return CloudIdentity.fromDevice(device)?.hubId;
     } catch (e) {
       Log.w(_tag, 'Device info not available: $e');
-      return '';
+      return null;
     }
   }
 
