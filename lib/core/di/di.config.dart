@@ -311,19 +311,6 @@ _i174.GetIt $initGetIt(
   gh.factory<_i703.RestartAppUseCase>(
     () => _i703.RestartAppUseCase(gh<_i617.AppControlRepository>()),
   );
-  gh.singleton<_i857.HubRoleRepository>(
-    () => _i734.HubRoleRepositoryImpl(
-      gh<_i30.IHubRoleDataSource>(),
-      gh<_i126.IMqttDataSource>(),
-      gh<_i772.ICloudMqttDataSource>(),
-    ),
-  );
-  gh.factory<_i236.GetLeaderStatusUseCase>(
-    () => _i236.GetLeaderStatusUseCase(gh<_i857.HubRoleRepository>()),
-  );
-  gh.factory<_i474.SaveHubRoleUseCase>(
-    () => _i474.SaveHubRoleUseCase(gh<_i857.HubRoleRepository>()),
-  );
   gh.singleton<_i158.OrderHistoryRepository>(
     () =>
         _i1008.OrderHistoryRepositoryImpl(gh<_i871.IOrderHistoryDataSource>()),
@@ -343,12 +330,6 @@ _i174.GetIt $initGetIt(
     () => _i703.FlowInstallationRepositoryImpl(
       gh<_i401.IFlowManagerApiDataSource>(),
       gh<_i772.ICloudMqttDataSource>(),
-    ),
-  );
-  gh.factory<_i836.DeviceSettingCubit>(
-    () => _i836.DeviceSettingCubit(
-      gh<_i474.SaveHubRoleUseCase>(),
-      gh<_i236.GetLeaderStatusUseCase>(),
     ),
   );
   gh.factory<_i193.GetNudofOnlineSnapshotUseCase>(
@@ -447,6 +428,15 @@ _i174.GetIt $initGetIt(
   );
   gh.factory<_i537.PrintReceiptUseCase>(
     () => _i537.PrintReceiptUseCase(gh<_i85.ReceiptPrinterRepository>()),
+  );
+  gh.singleton<_i857.HubRoleRepository>(
+    () => _i734.HubRoleRepositoryImpl(
+      gh<_i30.IHubRoleDataSource>(),
+      gh<_i126.IMqttDataSource>(),
+      gh<_i772.ICloudMqttDataSource>(),
+      gh<_i401.IFlowManagerApiDataSource>(),
+      gh<_i454.DeviceRepository>(),
+    ),
   );
   gh.factory<_i293.ClearPickupTableTestGridUseCase>(
     () => _i293.ClearPickupTableTestGridUseCase(gh<_i507.OrderRepository>()),
@@ -553,6 +543,12 @@ _i174.GetIt $initGetIt(
   gh.factory<_i248.SyncRecipeDataUseCase>(
     () => _i248.SyncRecipeDataUseCase(gh<_i196.MenuRepository>()),
   );
+  gh.factory<_i236.GetLeaderStatusUseCase>(
+    () => _i236.GetLeaderStatusUseCase(gh<_i857.HubRoleRepository>()),
+  );
+  gh.factory<_i474.SaveHubRoleUseCase>(
+    () => _i474.SaveHubRoleUseCase(gh<_i857.HubRoleRepository>()),
+  );
   gh.factory<_i776.CayeManagementCubit>(
     () => _i776.CayeManagementCubit(
       observeMachineConnection: gh<_i847.ObserveMachineConnectionUseCase>(),
@@ -592,6 +588,12 @@ _i174.GetIt $initGetIt(
       getOnlineSnapshot: gh<_i193.GetNudofOnlineSnapshotUseCase>(),
       observePower: gh<_i993.ObserveNudofPowerUseCase>(),
       setPower: gh<_i875.SetNudofPowerUseCase>(),
+    ),
+  );
+  gh.factory<_i836.DeviceSettingCubit>(
+    () => _i836.DeviceSettingCubit(
+      gh<_i474.SaveHubRoleUseCase>(),
+      gh<_i236.GetLeaderStatusUseCase>(),
     ),
   );
   gh.lazySingleton<_i510.FlowLogRepository>(

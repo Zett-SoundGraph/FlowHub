@@ -88,6 +88,12 @@ class _FakeApi implements IFlowManagerApiDataSource {
   ) async => <String, dynamic>{};
 
   @override
+  Future<String?> putHubRole({
+    required String cloneId,
+    required String hubRole,
+  }) async => hubRole;
+
+  @override
   Future<List<Map<String, dynamic>>> syncOrders({
     required String storeId,
     required String hubId,

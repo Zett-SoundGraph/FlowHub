@@ -16,4 +16,9 @@ abstract class HubRoleRepository {
   /// Reports [role] to Flow Cloud on `flow/hub/{storeId}/{hubId}/role`
   /// (retained). Returns `false` when not connected to Flow Cloud.
   bool reportRole(FlowHubRole role);
+
+  /// Reports [role] to FlowManager (`PUT /clone/hub-role`), which decides
+  /// where the cloud sends orders: the latest LEADER wins. Kept and retried
+  /// (also across restarts) until it is sent or refused for good.
+  Future<void> reportRoleToServer(FlowHubRole role);
 }

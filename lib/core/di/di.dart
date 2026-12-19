@@ -45,6 +45,10 @@ Future<void> setupLocator(Env env) async {
       await LeaderProbeDataSource().isLeaderOnline()) {
     try {
       await hubRoleDataSource.saveRole(FlowHubRole.follower);
+      // Sent to FlowManager (/clone/hub-role) by HubRoleRepository once the
+      // device ID is known; never LEADER here, or the cloud would make this
+      // Hub the leader again.
+      await hubRoleDataSource.savePendingReport(FlowHubRole.follower);
     } catch (_) {
       // Still runs as a follower this time; checked again at the next start.
     }

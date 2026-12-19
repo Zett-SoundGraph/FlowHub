@@ -23,8 +23,11 @@ enum SaveHubRoleResult {
 /// 1. Becoming the leader: refused while the local broker is down, or while
 ///    another leader's live heartbeat was seen within [leaderTimeout].
 /// 2. Saves the role.
-/// 3. Leader → follower: reports FOLLOWER to Flow Cloud now, as a follower
-///    does not connect to Flow Cloud after the restart.
+/// 3. Reports it to FlowManager (`/clone/hub-role`) on every save: the cloud
+///    sends orders to the latest LEADER.
+/// 4. Leader → follower: also reports FOLLOWER on the Flow Cloud MQTT role
+///    topic now, as a follower does not connect to Flow Cloud after the
+///    restart.
 @injectable
 class SaveHubRoleUseCase {
   const SaveHubRoleUseCase(this._repository);
@@ -50,6 +53,12 @@ class SaveHubRoleUseCase {
       await _repository.saveRole(role);
     } catch (_) {
       return SaveHubRoleResult.failed;
+    }
+    try {
+      await _repository.reportRoleToServer(role);
+    } catch (_) {
+      // The role is saved; only keeping the report for a retry failed. The
+      // next save reports again.
     }
     if (current == FlowHubRole.leader && role == FlowHubRole.follower) {
       _repository.reportRole(FlowHubRole.follower);
