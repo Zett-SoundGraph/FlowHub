@@ -46,6 +46,9 @@ class OrderLabelWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String currentTime = DateTime.now().toString().substring(0, 19);
+    // Printed beside the QR: date on one line, time on the next.
+    final String orderDate = currentTime.substring(0, 10);
+    final String orderClock = currentTime.substring(11);
     final bool hasOptions = props.ingredients.isNotEmpty;
 
     return Container(
@@ -93,15 +96,40 @@ class OrderLabelWidget extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SizedBox(height: 8),
-                  SizedBox(
-                    width: 112.0,
-                    height: 112.0,
-                    child: QrImageView(
-                      data: props.qrData.isNotEmpty ? props.qrData : props.orderNo,
-                      size: 112.0,
-                      padding: EdgeInsets.zero,
-                      gapless: false,
-                    ),
+                  // SizedBox(
+                  //   width: 112.0,
+                  //   height: 112.0,
+                  //   child: QrImageView(
+                  //     data: props.qrData.isNotEmpty ? props.qrData : props.orderNo,
+                  //     size: 112.0,
+                  //     padding: EdgeInsets.zero,
+                  //     gapless: false,
+                  //   ),
+                  // ),
+                  // Order time sits to the right of the QR (date, then time).
+                  Row(
+                    // Centered on the QR's height.
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 112.0,
+                        height: 112.0,
+                        child: QrImageView(
+                          data: props.qrData.isNotEmpty ? props.qrData : props.orderNo,
+                          size: 112.0,
+                          padding: EdgeInsets.zero,
+                          gapless: false,
+                        ),
+                      ),
+                      const SizedBox(width: 24.0),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(orderDate, style: AppTextStyles.labelFooter),
+                          Text(orderClock, style: AppTextStyles.labelFooter),
+                        ],
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 20.0),
                   const Text(
@@ -122,11 +150,12 @@ class OrderLabelWidget extends StatelessWidget {
                       style: AppTextStyles.labelProduct,
                     ),
                   ],
-                  const SizedBox(height: 2.0),
-                  Text(
-                    'Version: ${props.version}',
-                    style: AppTextStyles.labelProduct,
-                  ),
+                  // Version is no longer printed on the label.
+                  // const SizedBox(height: 2.0),
+                  // Text(
+                  //   'Version: ${props.version}',
+                  //   style: AppTextStyles.labelProduct,
+                  // ),
                   if (hasOptions) ...[
                     const SizedBox(height: 16.0),
                     const Text(
@@ -149,12 +178,17 @@ class OrderLabelWidget extends StatelessWidget {
                   // no options — either way it's always the previous Column
                   // child), matching both reference images.
                   const SizedBox(height: 32.0),
-                  Text(
-                    'ORDER TIME: $currentTime',
-                    style: AppTextStyles.labelFooter,
-                  ),
+                  // Order time moved beside the QR.
+                  // Text(
+                  //   'ORDER TIME: $currentTime',
+                  //   style: AppTextStyles.labelFooter,
+                  // ),
+                  // const Text(
+                  //   'BUILD BY CAFE.BETA OS',
+                  //   style: AppTextStyles.labelFooter,
+                  // ),
                   const Text(
-                    'BUILD BY CAFE.BETA OS',
+                    'Build by .Beta OS',
                     style: AppTextStyles.labelFooter,
                   ),
                   const SizedBox(height: 8),
