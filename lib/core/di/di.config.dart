@@ -39,6 +39,7 @@ import '../../data/sources/local/hub_role_data_source.dart' as _i30;
 import '../../data/sources/local/mqtt_log_local_data_source.dart' as _i761;
 import '../../data/sources/local/order_history_data_source.dart' as _i871;
 import '../../data/sources/local/order_local_data_source.dart' as _i146;
+import '../../data/sources/local/order_number_index.dart' as _i551;
 import '../../data/sources/local/pos_order_tombstone_data_source.dart' as _i588;
 import '../../data/sources/remote/app_control_data_source.dart' as _i82;
 import '../../data/sources/remote/caye_machine_data_source.dart' as _i422;
@@ -184,6 +185,7 @@ _i174.GetIt $initGetIt(
   _i526.EnvironmentFilter? environmentFilter,
 }) {
   final gh = _i526.GetItHelper(getIt, environment, environmentFilter);
+  gh.lazySingleton<_i551.OrderNumberIndex>(() => _i551.OrderNumberIndex());
   gh.factory<_i543.BaseExceptionHandler>(() => _i3.CommonExceptionHandler());
   gh.singleton<_i588.IPosOrderTombstoneDataSource>(
     () => _i588.PosOrderTombstoneDataSource(),
@@ -228,12 +230,6 @@ _i174.GetIt $initGetIt(
   gh.singleton<_i115.PrinterRepository>(
     () => _i514.PrinterRepositoryImpl(gh<_i656.IPrinterDataSource>()),
   );
-  gh.lazySingleton<_i1000.MqttLogRecorder>(
-    () => _i1000.MqttLogRecorder(
-      gh<_i916.IMqttLogTapDataSource>(),
-      gh<_i761.IMqttLogLocalDataSource>(),
-    ),
-  );
   gh.singleton<_i871.IOrderHistoryDataSource>(
     () => _i871.OrderHistoryDataSource(),
   );
@@ -248,6 +244,14 @@ _i174.GetIt $initGetIt(
   );
   gh.factory<_i328.ObservePrinterStatusUseCase>(
     () => _i328.ObservePrinterStatusUseCase(gh<_i115.PrinterRepository>()),
+  );
+  gh.lazySingleton<_i1000.MqttLogRecorder>(
+    () => _i1000.MqttLogRecorder(
+      gh<_i916.IMqttLogTapDataSource>(),
+      gh<_i761.IMqttLogLocalDataSource>(),
+      gh<_i551.OrderNumberIndex>(),
+      gh<_i772.ICloudMqttDataSource>(),
+    ),
   );
   gh.factory<_i234.SetUpdateBusyCheckUseCase>(
     () => _i234.SetUpdateBusyCheckUseCase(gh<_i454.DeviceRepository>()),
@@ -525,6 +529,7 @@ _i174.GetIt $initGetIt(
     () => _i321.OrderStoreRepositoryImpl(
       gh<_i146.IOrderLocalDataSource>(),
       gh<_i945.OrderSyncSender>(),
+      gh<_i551.OrderNumberIndex>(),
     ),
   );
   gh.factory<_i804.ObserveMachineProgressUseCase>(

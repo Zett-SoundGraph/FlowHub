@@ -8,6 +8,7 @@ import 'package:flowhub/data/models/order_store/order_record_raw.dart';
 import 'package:flowhub/data/repositories/order_store_repository_impl.dart';
 import 'package:flowhub/data/repositories/order_sync_sender.dart';
 import 'package:flowhub/data/sources/local/order_local_data_source.dart';
+import 'package:flowhub/data/sources/local/order_number_index.dart';
 import 'package:flowhub/data/sources/remote/cloud_mqtt_data_source.dart';
 import 'package:flowhub/data/sources/remote/flow_manager_api_data_source.dart';
 import 'package:flowhub/domain/entities/cloud/cloud_identity.dart';
@@ -40,6 +41,9 @@ class _FakeMqtt implements ICloudMqttDataSource {
   @override
   Stream<CloudMqttMessage> get messages =>
       const Stream<CloudMqttMessage>.empty();
+
+  @override
+  Stream<CloudMqttMessage> get sent => const Stream<CloudMqttMessage>.empty();
 
   @override
   Future<void> connect(CloudIdentity identity) async {}
@@ -339,7 +343,9 @@ void main() {
   group('OrderStoreRepositoryImpl', () {
     late OrderStoreRepositoryImpl repository;
 
-    setUp(() => repository = OrderStoreRepositoryImpl(store, sender));
+    // setUp(() => repository = OrderStoreRepositoryImpl(store, sender));
+    setUp(() => repository =
+        OrderStoreRepositoryImpl(store, sender, OrderNumberIndex()));
 
     test(
       'versions: new 1, unchanged same, changed +1 with the same orderedAt',
@@ -572,6 +578,24 @@ void main() {
       expect(message['version'], 3);
       expect(message['eventType'], 'ORDER_UPDATED');
       expect((message['order'] as Map<String, dynamic>)['orderNo'], 'K1');
+    });
+
+    test('a running tick alone does not hold the Flow Log back', () async {
+      await _insert(db, <OrderRecordRaw>[_record('K1')]);
+      await sender.tick();
+      expect(sender.hasUnsentOrders, isFalse);
+      final Future<void> running = sender.tick();
+      expect(sender.hasUnsentOrders, isFalse);
+      await running;
+    });
+
+    test('a reconnect holds the Flow Log back until a tick finishes', () async {
+      sender.handleConnection(true); // starts a tick of its own
+      expect(sender.hasUnsentOrders, isTrue);
+      for (int i = 0; i < 100 && sender.hasUnsentOrders; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(sender.hasUnsentOrders, isFalse);
     });
 
     test('resends after 10, 20 and 40 s, then moves to REST (R3)', () async {

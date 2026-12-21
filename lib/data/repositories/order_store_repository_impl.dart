@@ -7,6 +7,7 @@ import 'package:flowhub/data/mappers/order_sync_mapper.dart';
 import 'package:flowhub/data/models/order_store/order_record_raw.dart';
 import 'package:flowhub/data/repositories/order_sync_sender.dart';
 import 'package:flowhub/data/sources/local/order_local_data_source.dart';
+import 'package:flowhub/data/sources/local/order_number_index.dart';
 import 'package:flowhub/domain/entities/order/order.dart';
 import 'package:flowhub/domain/entities/order_sync/order_sync_rejection.dart';
 import 'package:flowhub/domain/repositories/order_store_repository.dart';
@@ -14,12 +15,16 @@ import 'package:injectable/injectable.dart' hide Order;
 
 @LazySingleton(as: OrderStoreRepository)
 class OrderStoreRepositoryImpl implements OrderStoreRepository {
-  OrderStoreRepositoryImpl(this._store, this._sender);
+  // OrderStoreRepositoryImpl(this._store, this._sender);
+  OrderStoreRepositoryImpl(this._store, this._sender, this._numbers);
 
   static const String _tag = 'OrderStore';
 
   final IOrderLocalDataSource _store;
   final OrderSyncSender _sender;
+
+  /// Kept up to date with every saved order, for the Flow Log.
+  final OrderNumberIndex _numbers;
 
   /// Serializes the writes: two saves never interleave.
   Future<void> _queue = Future<void>.value();
@@ -41,6 +46,7 @@ class OrderStoreRepositoryImpl implements OrderStoreRepository {
   ///    the changed ones.
   @override
   Future<void> save(List<Order> orders) => _serialized(() async {
+    _numbers.update(orders);
     final List<Order> stored = <Order>[
       for (final Order order in orders)
         if (order.orderNo.isNotEmpty) order,
@@ -158,6 +164,7 @@ class OrderStoreRepositoryImpl implements OrderStoreRepository {
       }
     }
     Log.i(_tag, 'Loaded ${orders.length} live order(s)');
+    _numbers.update(orders);
     return orders;
   }
 

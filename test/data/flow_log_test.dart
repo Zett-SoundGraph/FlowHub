@@ -7,10 +7,12 @@ import 'package:flowhub/data/repositories/mqtt_log_recorder.dart';
 import 'package:flowhub/data/repositories/mqtt_log_sync_sender.dart';
 import 'package:flowhub/data/repositories/order_sync_sender.dart';
 import 'package:flowhub/data/sources/local/mqtt_log_local_data_source.dart';
+import 'package:flowhub/data/sources/local/order_number_index.dart';
 import 'package:flowhub/data/sources/remote/cloud_mqtt_data_source.dart';
 import 'package:flowhub/data/sources/remote/mqtt_log_tap_data_source.dart';
 import 'package:flowhub/domain/entities/cloud/cloud_identity.dart';
 import 'package:flowhub/domain/entities/flow_log/flow_log_rejection.dart';
+import 'package:flowhub/domain/entities/order/order.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -35,6 +37,9 @@ class _FakeMqtt implements ICloudMqttDataSource {
   @override
   Stream<CloudMqttMessage> get messages =>
       const Stream<CloudMqttMessage>.empty();
+
+  @override
+  Stream<CloudMqttMessage> get sent => const Stream<CloudMqttMessage>.empty();
 
   @override
   Future<void> connect(CloudIdentity identity) async {}
@@ -296,11 +301,97 @@ void main() {
     late Database db;
     late MqttLogLocalDataSource buffer;
     late MqttLogRecorder recorder;
+    late OrderNumberIndex orderNumbers;
 
     setUp(() async {
       db = await _memoryDb();
       buffer = MqttLogLocalDataSource.withDatabase(() async => db);
-      recorder = MqttLogRecorder(_FakeTap(), buffer);
+      // recorder = MqttLogRecorder(_FakeTap(), buffer);
+      orderNumbers = OrderNumberIndex();
+      // recorder = MqttLogRecorder(_FakeTap(), buffer, orderNumbers);
+      recorder =
+          MqttLogRecorder(_FakeTap(), buffer, orderNumbers, _FakeMqtt());
+    });
+
+    test('a POS order from the cloud and its ack are filed under its '
+        'display number', () async {
+      await recorder.recordCloud((
+        topic: 'flow/hub/S1/H1/pos-order',
+        json: <String, dynamic>{
+          'messageType': 'NEW',
+          'messageId': 'm-1',
+          'order': <String, dynamic>{
+            'orderNo': 'smaregi-abc-37',
+            'displayNo': 'K-023',
+            'receiptNo': '7978175220002',
+          },
+        },
+      ));
+      await recorder.recordCloud((
+        topic: 'flow/hub/S1/H1/pos-order-ack',
+        json: <String, dynamic>{
+          'messageId': 'm-1',
+          'orderNo': 'smaregi-abc-37',
+          'status': 'ACCEPTED',
+        },
+      ));
+      await recorder.record(_msg('beta/qr/customer', <String, Object?>{
+        'raw': '7978175220002',
+      }));
+      final List<MqttLogRowRaw> rows = await buffer.pending(limit: 10);
+      expect(rows.map((MqttLogRowRaw r) => r.topic), <String>[
+        'flow/hub/S1/H1/pos-order',
+        'flow/hub/S1/H1/pos-order-ack',
+        'beta/qr/customer',
+      ]);
+      expect(rows.map((MqttLogRowRaw r) => r.orderNo),
+          <String>['K-023', 'K-023', 'K-023']);
+    });
+
+    test('other cloud traffic is not recorded', () async {
+      await recorder.recordCloud((
+        topic: 'flow/hub/S1/H1/log',
+        json: <String, dynamic>{'rows': <Object>[]},
+      ));
+      await recorder.recordCloud((
+        topic: 'flow/hub/S1/H1/orders',
+        json: <String, dynamic>{'orderNo': 'smaregi-abc-37'},
+      ));
+      expect(await buffer.pending(limit: 10), isEmpty);
+    });
+
+    test('every number of a POS order is filed under its display number',
+        () async {
+      orderNumbers.update(<Order>[
+        const Order(
+          orderNo: 'smaregi-abc-36',
+          displayNo: 'K-013',
+          receiptNo: '7978175220001',
+        ),
+      ]);
+      await recorder.record(_msg('beta/qr/complete', <String, Object?>{
+        'raw': 'N:0|smaregi-abc-36.01.01,pkey:0',
+      }));
+      await recorder.record(_msg('beta/flowhub/pickuptable', <String, Object?>{
+        'type': 'ORDER_READY',
+        'orderNo': 'K-013',
+      }));
+      await recorder.record(_msg('beta/qr/customer', <String, Object?>{
+        'raw': '7978175220001',
+      }));
+      await recorder.record(_msg('beta/flowhub/nudof/dispense', <String, Object?>{
+        'orderNo': 'smaregi-abc-36',
+      }));
+      final List<MqttLogRowRaw> rows = await buffer.pending(limit: 10);
+      expect(rows.map((MqttLogRowRaw r) => r.orderNo),
+          <String>['K-013', 'K-013', 'K-013', 'K-013']);
+    });
+
+    test('an unknown order keeps the number the message carries', () async {
+      await recorder.record(_msg('beta/pickuptable/pickup', <String, Object?>{
+        'orderNo': 'K-999',
+      }));
+      expect((await buffer.pending(limit: 10)).single.orderNo, 'K-999');
     });
 
     tearDown(() => db.close());
@@ -392,33 +483,78 @@ void main() {
       expect(jsonDecode(rows.last.payloadJson)['orders'][0]['progress'], 1.0);
     });
 
-    test('ToF: the first hand frame and every object update are kept',
-        () async {
+    // test('ToF: the first hand frame and every object update are kept',
+    //     () async {
+    //   final DateTime t0 = DateTime(2026, 11, 23, 12, 22);
+    //   Future<void> tof(String type, int ms) => recorder.record(
+    //     _msg(
+    //       'beta/tof/objects',
+    //       <String, Object?>{'event_type': type, 'objects': <Object?>[]},
+    //       at: t0.add(Duration(milliseconds: ms)),
+    //     ),
+    //   );
+    //   await tof('object_tracking', 0);
+    //   await tof('object_tracking', 100);
+    //   await tof('object_tracking', 250);
+    //   await tof('object_update', 1600);
+    //   await tof('object_update', 1900);
+    //   await tof('object_tracking', 10000);
+    //   await tof('object_tracking', 10120);
+    //   await tof('object_update', 12800);
+    //   final List<MqttLogRowRaw> rows = await buffer.pending(limit: 20);
+    //   expect(
+    //     rows.map((r) => jsonDecode(r.payloadJson)['event_type']),
+    //     <String>[
+    //       'object_tracking',
+    //       'object_update',
+    //       'object_update',
+    //       'object_tracking',
+    //       'object_update',
+    //     ],
+    //   );
+    // });
+    test('ToF: the first hand frame, and object updates when the objects '
+        'change or every 10 s', () async {
       final DateTime t0 = DateTime(2026, 11, 23, 12, 22);
-      Future<void> tof(String type, int ms) => recorder.record(
-        _msg(
-          'beta/tof/objects',
-          <String, Object?>{'event_type': type, 'objects': <Object?>[]},
-          at: t0.add(Duration(milliseconds: ms)),
-        ),
-      );
+      Future<void> tof(String type, int ms, [List<int> ids = const <int>[]]) =>
+          recorder.record(
+            _msg(
+              'beta/tof/objects',
+              <String, Object?>{
+                'event_type': type,
+                'objects': <Object?>[
+                  for (final int id in ids)
+                    <String, Object?>{'object_id': id, 'position': <int>[ms, 0]},
+                ],
+              },
+              at: t0.add(Duration(milliseconds: ms)),
+            ),
+          );
       await tof('object_tracking', 0);
       await tof('object_tracking', 100);
       await tof('object_tracking', 250);
-      await tof('object_update', 1600);
-      await tof('object_update', 1900);
+      await tof('object_update', 1600, <int>[1]); // cup 1 placed: kept
+      await tof('object_update', 1900, <int>[1]); // moved: dropped
+      await tof('object_update', 2200, <int>[2, 1]); // cup 2 placed: kept
+      await tof('object_update', 5000, <int>[1, 2]); // moved: dropped
       await tof('object_tracking', 10000);
       await tof('object_tracking', 10120);
-      await tof('object_update', 12800);
+      await tof('object_update', 12300, <int>[1, 2]); // 10 s later: kept
+      await tof('object_update', 12800, <int>[2]); // cup 1 taken: kept
       final List<MqttLogRowRaw> rows = await buffer.pending(limit: 20);
       expect(
-        rows.map((r) => jsonDecode(r.payloadJson)['event_type']),
+        rows.map((r) {
+          final Map<String, dynamic> p =
+              jsonDecode(r.payloadJson) as Map<String, dynamic>;
+          return '${p['event_type']} ${(p['objects'] as List).length}';
+        }),
         <String>[
-          'object_tracking',
-          'object_update',
-          'object_update',
-          'object_tracking',
-          'object_update',
+          'object_tracking 0',
+          'object_update 1',
+          'object_update 2',
+          'object_tracking 0',
+          'object_update 2',
+          'object_update 1',
         ],
       );
     });

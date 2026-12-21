@@ -29,6 +29,10 @@ abstract interface class ICloudMqttDataSource {
   /// Every JSON message received on a subscribed topic.
   Stream<CloudMqttMessage> get messages;
 
+  /// Every message [publish] handed to the broker (the Flow Log records the
+  /// POS order acks from it).
+  Stream<CloudMqttMessage> get sent;
+
   /// The identity of the current session; `null` before [connect].
   CloudIdentity? get identity;
 
@@ -69,6 +73,8 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
       StreamController<CloudMqttMessage>.broadcast();
   final StreamController<CloudIdentity> _identityController =
       StreamController<CloudIdentity>.broadcast();
+  final StreamController<CloudMqttMessage> _sentController =
+      StreamController<CloudMqttMessage>.broadcast();
   final Set<String> _subscriptions = <String>{};
   CloudIdentity? _identity;
 
@@ -86,6 +92,9 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
 
   @override
   Stream<CloudMqttMessage> get messages => _messageController.stream;
+
+  @override
+  Stream<CloudMqttMessage> get sent => _sentController.stream;
 
   @override
   CloudIdentity? get identity => _identity;
@@ -244,6 +253,7 @@ class CloudMqttDataSource implements ICloudMqttDataSource {
       builder.payload!,
       retain: retain,
     );
+    _sentController.add((topic: topic, json: payload));
     return true;
   }
 
