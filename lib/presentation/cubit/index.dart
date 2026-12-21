@@ -8,3 +8,5 @@ export 'nudof/nudof_control_cubit.dart';
 export 'nudof/nudof_control_state.dart';
 export 'pickup_table_theme/pickup_table_theme_cubit.dart';
 export 'pickup_table_theme/pickup_table_theme_state.dart';
+export 'board_content/board_content_cubit.dart';
+export 'board_content/board_content_state.dart';

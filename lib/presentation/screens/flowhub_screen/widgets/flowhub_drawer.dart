@@ -13,6 +13,8 @@ class FlowHubNavigationDrawer extends StatelessWidget {
   final VoidCallback onMachineControl;
   final VoidCallback onNudofControl;
   final VoidCallback onPickupTableTheme;
+  // Board Content (board images and Promotion Board campaigns).
+  final VoidCallback onBoardContent;
   // Flow Installation (Update Manager); null hides the row (followers).
   final VoidCallback? onUpdateManager;
   // Device Setting (leader / follower role).
@@ -31,6 +33,7 @@ class FlowHubNavigationDrawer extends StatelessWidget {
     required this.onMachineControl,
     required this.onNudofControl,
     required this.onPickupTableTheme,
+    required this.onBoardContent,
     this.onUpdateManager,
     required this.onDeviceSetting,
     required this.onCalibration,
@@ -173,6 +176,19 @@ class FlowHubNavigationDrawer extends StatelessWidget {
                 iconHeight: 30,
                 label: 'Device Setting',
                 onTap: onDeviceSetting,
+              ),
+            ),
+            // After Device Setting, one row further down.
+            Positioned(
+              left: 0,
+              top: (onUpdateManager != null ? 892 : 762) * scale,
+              child: _DrawerRow(
+                scale: scale,
+                iconAsset: 'assets/images/monitor.png',
+                iconWidth: 36,
+                iconHeight: 36,
+                label: 'Board Content',
+                onTap: onBoardContent,
               ),
             ),
             Positioned(
