@@ -1,14 +1,14 @@
 import 'package:injectable/injectable.dart';
 import 'package:flowhub/domain/repositories/board_content_repository.dart';
 
-/// Switches Promotion Boards to a campaign now.
+/// Switches Promotion Boards to a campaign now; false when not sent.
 @injectable
 class TriggerPromoUseCase {
   final BoardContentRepository _repository;
 
   const TriggerPromoUseCase(this._repository);
 
-  Future<void> call({
+  Future<bool> call({
     required String campaignId,
     required int priority,
     required int durationSec,

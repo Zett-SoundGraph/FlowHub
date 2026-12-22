@@ -180,13 +180,17 @@ abstract interface class IMqttDataSource {
   /// subscribe time, before a screen starts listening).
   Map<String, Map<String, dynamic>> get boardCatalogs;
   /// `beta/flowhub/board/{deviceId}/content` (retained): the content
-  /// [deviceId] shows, restored after its reboot.
-  Future<void> publishBoardContent(String deviceId, Map<String, dynamic> body);
+  /// [deviceId] shows, restored after its reboot. False when not sent
+  /// (broker not connected); the same for the two below.
+  // Future<void> publishBoardContent(String deviceId, Map<String, dynamic> body);
+  Future<bool> publishBoardContent(String deviceId, Map<String, dynamic> body);
   /// `beta/flowhub/promo/trigger` (not retained): switch to a campaign now.
-  Future<void> publishPromoTrigger(Map<String, dynamic> body);
+  // Future<void> publishPromoTrigger(Map<String, dynamic> body);
+  Future<bool> publishPromoTrigger(Map<String, dynamic> body);
   /// `beta/flowhub/pickuptable`, type=SET_CONTENT (not retained): the
   /// image the pickup table shows.
-  Future<void> publishPickupTableContent(Map<String, dynamic> body);
+  // Future<void> publishPickupTableContent(Map<String, dynamic> body);
+  Future<bool> publishPickupTableContent(Map<String, dynamic> body);
   void dispose();
 }
 
@@ -1004,21 +1008,33 @@ class MqttDataSource implements IMqttDataSource {
     return true;
   }
 
+  // @override
+  // Future<void> publishBoardContent(
+  //     String deviceId, Map<String, dynamic> body) async {
+  //   _publishJson(_topicBoardContentFor(deviceId), body, retain: true);
+  // }
+  //
+  // @override
+  // Future<void> publishPromoTrigger(Map<String, dynamic> body) async {
+  //   _publishJson(_topicPromoTrigger, body);
+  // }
+  //
+  // @override
+  // Future<void> publishPickupTableContent(Map<String, dynamic> body) async {
+  //   _publishJson(_topicPickuptableCommand, {'type': 'SET_CONTENT', ...body});
+  // }
   @override
-  Future<void> publishBoardContent(
-      String deviceId, Map<String, dynamic> body) async {
-    _publishJson(_topicBoardContentFor(deviceId), body, retain: true);
-  }
+  Future<bool> publishBoardContent(
+          String deviceId, Map<String, dynamic> body) async =>
+      _publishJson(_topicBoardContentFor(deviceId), body, retain: true);
 
   @override
-  Future<void> publishPromoTrigger(Map<String, dynamic> body) async {
-    _publishJson(_topicPromoTrigger, body);
-  }
+  Future<bool> publishPromoTrigger(Map<String, dynamic> body) async =>
+      _publishJson(_topicPromoTrigger, body);
 
   @override
-  Future<void> publishPickupTableContent(Map<String, dynamic> body) async {
-    _publishJson(_topicPickuptableCommand, {'type': 'SET_CONTENT', ...body});
-  }
+  Future<bool> publishPickupTableContent(Map<String, dynamic> body) async =>
+      _publishJson(_topicPickuptableCommand, {'type': 'SET_CONTENT', ...body});
 
   /// Leader-only: see the interface doc comment. Not retained — same
   /// reasoning as [publishStartCalibration]/[publishOrderReady] above,
