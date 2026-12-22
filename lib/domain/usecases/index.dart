@@ -61,3 +61,6 @@ export 'start_calibration_usecase.dart';
 export 'sync_recipe_data_usecase.dart';
 export 'usecase.dart';
 export 'device/set_update_busy_check_usecase.dart';
+export 'observe_board_catalogs_usecase.dart';
+export 'show_board_content_usecase.dart';
+export 'trigger_promo_usecase.dart';

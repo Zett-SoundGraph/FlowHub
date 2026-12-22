@@ -17,10 +17,17 @@ enum MqttLogRule {
   /// Never kept (and never numbered).
   skip,
 
-  /// ToF camera (`beta/tof/objects`): of the hand frames
-  /// (`object_tracking`, sent every frame while a hand is in view) only the
-  /// first one, when a hand comes in, is kept; every other event (e.g.
-  /// `object_update`, sent when the objects on the table change) is kept.
+  // /// ToF camera (`beta/tof/objects`): of the hand frames
+  // /// (`object_tracking`, sent every frame while a hand is in view) only the
+  // /// first one, when a hand comes in, is kept; every other event (e.g.
+  // /// `object_update`, sent when the objects on the table change) is kept.
+  /// ToF camera (`beta/tof/objects`):
+  /// - hand frames (`object_tracking`, sent every frame while a hand is in
+  ///   view): only the first one, when a hand comes in;
+  /// - object updates (`object_update`, sent whenever an object moves a
+  ///   few pixels): when the set of object IDs changes (a cup placed or
+  ///   taken), else at most one per [MqttLogRules.objectMoveGap];
+  /// - any other event: always.
   handEntry,
 }
 
@@ -72,6 +79,26 @@ class MqttLogRules {
 
   /// A hand frame this long after the previous one starts a new entry.
   static const Duration handGap = Duration(seconds: 1);
+
+  /// Same object IDs as the last kept ToF object update: kept only this
+  /// long after it. Position jitter made `object_update` about 99 % of the
+  /// Flow Log rows (Flow Manager, 2026-12-15).
+  static const Duration objectMoveGap = Duration(seconds: 10);
+
+  /// Whether [payload] is a ToF object update.
+  static bool isObjectUpdate(Object? payload) =>
+      payload is Map && payload['event_type'] == 'object_update';
+
+  /// The sorted object IDs of a ToF object update, as one comparable text.
+  static String objectIdsOf(Object? payload) {
+    final Object? objects = payload is Map ? payload['objects'] : null;
+    if (objects is! List) return '[]';
+    final List<String> ids = <String>[
+      for (final Object? o in objects)
+        if (o is Map) '${o['object_id']}',
+    ]..sort();
+    return jsonEncode(ids);
+  }
 
   /// Whether [payload] is a ToF hand frame.
   static bool isHandFrame(Object? payload) =>
@@ -156,13 +183,16 @@ class MqttLogRules {
   }
 
   /// Order number of a single-order message: top-level `orderNo`, or
-  /// `params.orderNo` (follower commands), or for a scan (`beta/qr/...`) the
-  /// order in its `raw` text. Snapshots (orders lists) have none.
+  /// `params.orderNo` (follower commands), or `order.orderNo` (a POS order
+  /// from Flow Cloud), or for a scan (`beta/qr/...`) the order in its `raw`
+  /// text. Snapshots (orders lists) have none.
   static String? orderNoOf(String topic, Object? payload) {
     if (payload is! Map) return null;
     final Object? params = payload['params'];
+    final Object? order = payload['order'];
     return _id(payload['orderNo']) ??
         (params is Map ? _id(params['orderNo']) : null) ??
+        (order is Map ? _id(order['orderNo']) : null) ??
         (topic.startsWith('beta/qr/') ? _id(scannedOrderNo(payload['raw'])) : null);
   }
 

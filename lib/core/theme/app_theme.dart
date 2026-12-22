@@ -22,7 +22,9 @@ class AppTextStyles {
   static const TextStyle labelTitle = TextStyle(
     fontFamily: flowhubFontFamily,
     fontWeight: FontWeight.w700,
-    fontSize: 64.0,
+    // fontSize: 64.0,
+    // Smaller, to use less label paper.
+    fontSize: 46.0,
     height: 1.0,
     letterSpacing: 0.64,
     color: Colors.black,
@@ -32,7 +34,9 @@ class AppTextStyles {
   static const TextStyle labelSectionHeader = TextStyle(
     fontFamily: flowhubFontFamily,
     fontWeight: FontWeight.w700,
-    fontSize: 30.0,
+    // fontSize: 30.0,
+    // 2 pt smaller, to use less label paper.
+    fontSize: 28.0,
     letterSpacing: 0.0,
     color: Colors.black,
   );
@@ -41,7 +45,9 @@ class AppTextStyles {
   static const TextStyle labelMenuName = TextStyle(
     fontFamily: flowhubFontFamily,
     fontWeight: FontWeight.w700,
-    fontSize: 26.0,
+    // fontSize: 26.0,
+    // 2 pt smaller, to use less label paper.
+    fontSize: 24.0,
     letterSpacing: 0.26,
     color: Colors.black,
   );
@@ -50,7 +56,9 @@ class AppTextStyles {
   static const TextStyle labelProduct = TextStyle(
     fontFamily: flowhubFontFamily,
     fontWeight: FontWeight.w400,
-    fontSize: 24.0,
+    // fontSize: 24.0,
+    // 2 pt smaller, to use less label paper.
+    fontSize: 22.0,
     letterSpacing: 0.24,
     color: Colors.black,
   );
@@ -60,7 +68,9 @@ class AppTextStyles {
   static const TextStyle labelFooter = TextStyle(
     fontFamily: flowhubFontFamily,
     fontWeight: FontWeight.w400,
-    fontSize: 22.0,
+    // fontSize: 22.0,
+    // 2 pt smaller, to use less label paper.
+    fontSize: 20.0,
     letterSpacing: 0.22,
     color: Colors.black,
   );

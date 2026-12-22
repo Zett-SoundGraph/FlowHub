@@ -2,6 +2,7 @@ export 'order/order.dart';
 export 'sub_item/sub_item.dart';
 export 'caye_fault_code/caye_fault_code.dart';
 export 'board/board_update_message.dart';
+export 'board/board_catalog.dart';
 export 'kiosk_update/kiosk_update_message.dart';
 export 'caye_event/caye_event_message.dart';
 export 'nudof_dispense/nudof_dispense_message.dart';

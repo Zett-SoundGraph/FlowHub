@@ -16,11 +16,12 @@ class CompleteCookingUseCase extends UseCase<bool, CompleteCookingParams> {
   @override
   Future<Either<BaseException, bool>> call(CompleteCookingParams params) async {
     try {
-      // A dine-in order is handed over by staff and never goes to the
-      // pickup table: nothing to send.
-      if (!params.order.usesPickupTable) {
-        return const Right(true);
-      }
+      // Every order goes to the pickup table, dine-in included.
+      // // A dine-in order is handed over by staff and never goes to the
+      // // pickup table: nothing to send.
+      // if (!params.order.usesPickupTable) {
+      //   return const Right(true);
+      // }
       final result = await orderRepository.completeCooking(
           params.order, params.subItem);
       return Right(result);

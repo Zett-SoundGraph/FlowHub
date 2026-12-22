@@ -15,6 +15,7 @@ import 'package:injectable/injectable.dart' as _i526;
 import '../../data/exceptions/common_exception_handler.dart' as _i3;
 import '../../data/platform/flow_updater_service.dart' as _i21;
 import '../../data/repositories/app_control_repository_impl.dart' as _i897;
+import '../../data/repositories/board_content_repository_impl.dart' as _i764;
 import '../../data/repositories/cloud_repository_impl.dart' as _i373;
 import '../../data/repositories/device_repository_impl.dart' as _i34;
 import '../../data/repositories/flow_installation_repository_impl.dart'
@@ -38,6 +39,7 @@ import '../../data/sources/local/hub_role_data_source.dart' as _i30;
 import '../../data/sources/local/mqtt_log_local_data_source.dart' as _i761;
 import '../../data/sources/local/order_history_data_source.dart' as _i871;
 import '../../data/sources/local/order_local_data_source.dart' as _i146;
+import '../../data/sources/local/order_number_index.dart' as _i551;
 import '../../data/sources/local/pos_order_tombstone_data_source.dart' as _i588;
 import '../../data/sources/remote/app_control_data_source.dart' as _i82;
 import '../../data/sources/remote/caye_machine_data_source.dart' as _i422;
@@ -53,6 +55,7 @@ import '../../data/sources/remote/printer_data_source.dart' as _i656;
 import '../../data/sources/remote/receipt_printer_data_source.dart' as _i879;
 import '../../domain/exception/base_exception_handler.dart' as _i543;
 import '../../domain/repositories/app_control_repository.dart' as _i617;
+import '../../domain/repositories/board_content_repository.dart' as _i459;
 import '../../domain/repositories/cloud_repository.dart' as _i882;
 import '../../domain/repositories/device_repository.dart' as _i454;
 import '../../domain/repositories/flow_installation_repository.dart' as _i597;
@@ -107,6 +110,7 @@ import '../../domain/usecases/get_recipe_version_usecase.dart' as _i279;
 import '../../domain/usecases/get_wled_online_snapshot_usecase.dart' as _i35;
 import '../../domain/usecases/notify_order_cancelled_usecase.dart' as _i644;
 import '../../domain/usecases/observe_barcode_scan_usecase.dart' as _i174;
+import '../../domain/usecases/observe_board_catalogs_usecase.dart' as _i468;
 import '../../domain/usecases/observe_calibration_status_usecase.dart' as _i5;
 import '../../domain/usecases/observe_done_orders_usecase.dart' as _i122;
 import '../../domain/usecases/observe_fleet_heartbeats_usecase.dart' as _i398;
@@ -154,8 +158,12 @@ import '../../domain/usecases/send_time_sync_usecase.dart' as _i627;
 import '../../domain/usecases/set_awaiting_detach_usecase.dart' as _i900;
 import '../../domain/usecases/set_caye_api_key_usecase.dart' as _i189;
 import '../../domain/usecases/set_nudof_power_usecase.dart' as _i875;
+import '../../domain/usecases/show_board_content_usecase.dart' as _i408;
 import '../../domain/usecases/start_calibration_usecase.dart' as _i583;
 import '../../domain/usecases/sync_recipe_data_usecase.dart' as _i248;
+import '../../domain/usecases/trigger_promo_usecase.dart' as _i738;
+import '../../presentation/cubit/board_content/board_content_cubit.dart'
+    as _i625;
 import '../../presentation/cubit/caye/caye_management_cubit.dart' as _i776;
 import '../../presentation/cubit/device_setting/device_setting_cubit.dart'
     as _i836;
@@ -177,6 +185,7 @@ _i174.GetIt $initGetIt(
   _i526.EnvironmentFilter? environmentFilter,
 }) {
   final gh = _i526.GetItHelper(getIt, environment, environmentFilter);
+  gh.lazySingleton<_i551.OrderNumberIndex>(() => _i551.OrderNumberIndex());
   gh.factory<_i543.BaseExceptionHandler>(() => _i3.CommonExceptionHandler());
   gh.singleton<_i588.IPosOrderTombstoneDataSource>(
     () => _i588.PosOrderTombstoneDataSource(),
@@ -221,12 +230,6 @@ _i174.GetIt $initGetIt(
   gh.singleton<_i115.PrinterRepository>(
     () => _i514.PrinterRepositoryImpl(gh<_i656.IPrinterDataSource>()),
   );
-  gh.lazySingleton<_i1000.MqttLogRecorder>(
-    () => _i1000.MqttLogRecorder(
-      gh<_i916.IMqttLogTapDataSource>(),
-      gh<_i761.IMqttLogLocalDataSource>(),
-    ),
-  );
   gh.singleton<_i871.IOrderHistoryDataSource>(
     () => _i871.OrderHistoryDataSource(),
   );
@@ -242,6 +245,14 @@ _i174.GetIt $initGetIt(
   gh.factory<_i328.ObservePrinterStatusUseCase>(
     () => _i328.ObservePrinterStatusUseCase(gh<_i115.PrinterRepository>()),
   );
+  gh.lazySingleton<_i1000.MqttLogRecorder>(
+    () => _i1000.MqttLogRecorder(
+      gh<_i916.IMqttLogTapDataSource>(),
+      gh<_i761.IMqttLogLocalDataSource>(),
+      gh<_i551.OrderNumberIndex>(),
+      gh<_i772.ICloudMqttDataSource>(),
+    ),
+  );
   gh.factory<_i234.SetUpdateBusyCheckUseCase>(
     () => _i234.SetUpdateBusyCheckUseCase(gh<_i454.DeviceRepository>()),
   );
@@ -254,6 +265,9 @@ _i174.GetIt $initGetIt(
       gh<_i146.IOrderLocalDataSource>(),
       gh<_i401.IFlowManagerApiDataSource>(),
     ),
+  );
+  gh.singleton<_i459.BoardContentRepository>(
+    () => _i764.BoardContentRepositoryImpl(gh<_i126.IMqttDataSource>()),
   );
   gh.factory<_i517.DisposePrinterUseCase>(
     () => _i517.DisposePrinterUseCase(gh<_i115.PrinterRepository>()),
@@ -321,6 +335,15 @@ _i174.GetIt $initGetIt(
   gh.singleton<_i143.NudofRepository>(
     () => _i315.NudofRepositoryImpl(gh<_i126.IMqttDataSource>()),
   );
+  gh.factory<_i468.ObserveBoardCatalogsUseCase>(
+    () => _i468.ObserveBoardCatalogsUseCase(gh<_i459.BoardContentRepository>()),
+  );
+  gh.factory<_i408.ShowBoardContentUseCase>(
+    () => _i408.ShowBoardContentUseCase(gh<_i459.BoardContentRepository>()),
+  );
+  gh.factory<_i738.TriggerPromoUseCase>(
+    () => _i738.TriggerPromoUseCase(gh<_i459.BoardContentRepository>()),
+  );
   gh.singleton<_i85.ReceiptPrinterRepository>(
     () => _i211.ReceiptPrinterRepositoryImpl(
       gh<_i879.IReceiptPrinterDataSource>(),
@@ -330,6 +353,13 @@ _i174.GetIt $initGetIt(
     () => _i703.FlowInstallationRepositoryImpl(
       gh<_i401.IFlowManagerApiDataSource>(),
       gh<_i772.ICloudMqttDataSource>(),
+    ),
+  );
+  gh.factory<_i625.BoardContentCubit>(
+    () => _i625.BoardContentCubit(
+      gh<_i468.ObserveBoardCatalogsUseCase>(),
+      gh<_i408.ShowBoardContentUseCase>(),
+      gh<_i738.TriggerPromoUseCase>(),
     ),
   );
   gh.factory<_i193.GetNudofOnlineSnapshotUseCase>(
@@ -499,6 +529,7 @@ _i174.GetIt $initGetIt(
     () => _i321.OrderStoreRepositoryImpl(
       gh<_i146.IOrderLocalDataSource>(),
       gh<_i945.OrderSyncSender>(),
+      gh<_i551.OrderNumberIndex>(),
     ),
   );
   gh.factory<_i804.ObserveMachineProgressUseCase>(

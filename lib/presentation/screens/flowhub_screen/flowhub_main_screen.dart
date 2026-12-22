@@ -17,6 +17,7 @@ import 'package:flowhub/presentation/screens/device_setting_screen/device_settin
 import 'package:flowhub/presentation/cubit/device_setting/device_setting_cubit.dart';
 import 'package:flowhub/presentation/screens/nudof_management_screen/nudof_management_screen.dart';
 import 'package:flowhub/presentation/screens/pickup_table_theme_screen/pickup_table_theme_screen.dart';
+import 'package:flowhub/presentation/screens/board_content_screen/board_content_screen.dart';
 import 'package:flowhub/presentation/cubit/update_manager/update_manager_cubit.dart';
 import 'package:flowhub/presentation/cubit/update_manager/update_reminder_cubit.dart';
 import 'package:flowhub/presentation/screens/update_manager_screen/update_manager_screen.dart';
@@ -647,6 +648,18 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                               builder: (_) => BlocProvider(
                                 create: (_) => getIt<PickupTableThemeCubit>(),
                                 child: const PickupTableThemeScreen(),
+                              ),
+                            ),
+                          );
+                        },
+                        onBoardContent: () {
+                          setState(() => _isDrawerOpen = false);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => BlocProvider(
+                                create: (_) => getIt<BoardContentCubit>(),
+                                child: const BoardContentScreen(),
                               ),
                             ),
                           );

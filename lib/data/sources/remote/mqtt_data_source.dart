@@ -173,6 +173,24 @@ abstract interface class IMqttDataSource {
   /// fresh listener otherwise only sees FUTURE transitions, missing the
   /// retained value already delivered at subscribe time).
   bool get isNudofOnline;
+  /// Every board's `beta/board/{deviceId}/catalog` (retained): the raw
+  /// payload by deviceId. An emptied retained message removes the board.
+  Stream<Map<String, Map<String, dynamic>>> get boardCatalogStream;
+  /// Snapshot of [boardCatalogStream] (retained catalogs arrive at
+  /// subscribe time, before a screen starts listening).
+  Map<String, Map<String, dynamic>> get boardCatalogs;
+  /// `beta/flowhub/board/{deviceId}/content` (retained): the content
+  /// [deviceId] shows, restored after its reboot. False when not sent
+  /// (broker not connected); the same for the two below.
+  // Future<void> publishBoardContent(String deviceId, Map<String, dynamic> body);
+  Future<bool> publishBoardContent(String deviceId, Map<String, dynamic> body);
+  /// `beta/flowhub/promo/trigger` (not retained): switch to a campaign now.
+  // Future<void> publishPromoTrigger(Map<String, dynamic> body);
+  Future<bool> publishPromoTrigger(Map<String, dynamic> body);
+  /// `beta/flowhub/pickuptable`, type=SET_CONTENT (not retained): the
+  /// image the pickup table shows.
+  // Future<void> publishPickupTableContent(Map<String, dynamic> body);
+  Future<bool> publishPickupTableContent(Map<String, dynamic> body);
   void dispose();
 }
 
@@ -192,6 +210,14 @@ class MqttDataSource implements IMqttDataSource {
   // VALIDATION_MODE / CALIB_EXIT coming IN from the pickup table (leader
   // only) — was FlowHubSocketDataSource.calibrationStatusStream over WebSocket.
   static const _topicCalibrationStatus = 'beta/pickuptable/calibration_status';
+  // Board contents and campaigns (Compose - Device Setting - MQTT Topic).
+  static const _topicBoardCatalogPrefix = 'beta/board/';
+  static const _topicBoardCatalogSuffix = '/catalog';
+  static const _topicBoardCatalogWildcard =
+      '$_topicBoardCatalogPrefix+$_topicBoardCatalogSuffix';
+  static String _topicBoardContentFor(String deviceId) =>
+      'beta/flowhub/board/$deviceId/content';
+  static const _topicPromoTrigger = 'beta/flowhub/promo/trigger';
   static const _topicHeartbeatPrefix = 'beta/system/heartbeat/';
   static const _topicHeartbeatWildcard = '$_topicHeartbeatPrefix+';
   static const _topicLeaderUpdate = 'beta/flowhub/leader/update';
@@ -307,6 +333,10 @@ class MqttDataSource implements IMqttDataSource {
       StreamController<FollowerSyncRequest>.broadcast();
   final StreamController<String> _calibrationStatusController =
       StreamController<String>.broadcast();
+  final Map<String, Map<String, dynamic>> _boardCatalogs = {};
+  final StreamController<Map<String, Map<String, dynamic>>>
+      _boardCatalogController =
+      StreamController<Map<String, Map<String, dynamic>>>.broadcast();
   final StreamController<Map<String, dynamic>> _nudofSwitchStatusController =
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<bool> _nudofOnlineController =
@@ -377,6 +407,25 @@ class MqttDataSource implements IMqttDataSource {
   @override
   Stream<String> get calibrationStatusStream =>
       _calibrationStatusController.stream;
+
+  @override
+  Stream<Map<String, Map<String, dynamic>>> get boardCatalogStream =>
+      _boardCatalogController.stream;
+
+  @override
+  Map<String, Map<String, dynamic>> get boardCatalogs =>
+      Map.unmodifiable(_boardCatalogs);
+
+  /// The deviceId of a `beta/board/{deviceId}/catalog` topic, else null.
+  static String? _boardCatalogDeviceId(String topic) {
+    if (!topic.startsWith(_topicBoardCatalogPrefix) ||
+        !topic.endsWith(_topicBoardCatalogSuffix)) {
+      return null;
+    }
+    final String id = topic.substring(_topicBoardCatalogPrefix.length,
+        topic.length - _topicBoardCatalogSuffix.length);
+    return id.isEmpty || id.contains('/') ? null : id;
+  }
 
   @override
   Map<String, DateTime> get fleetLastSeen => Map.unmodifiable(_fleetLastSeen);
@@ -511,6 +560,8 @@ class MqttDataSource implements IMqttDataSource {
     for (final device in WledDevice.values) {
       client.subscribe(_topicWledStatusFor(device), MqttQos.atMostOnce);
     }
+    // Either role: staff can switch board contents from any FlowHub.
+    client.subscribe(_topicBoardCatalogWildcard, MqttQos.atLeastOnce);
     if (FlowHubIdentity.role == FlowHubRole.leader) {
       client.subscribe(_topicQrOrder, MqttQos.atLeastOnce);
       client.subscribe(_topicQrComplete, MqttQos.atLeastOnce);
@@ -551,6 +602,12 @@ class MqttDataSource implements IMqttDataSource {
         // CLEAR that retained message (some brokers/clients send this on
         // disconnect or an explicit clear) — not a malformed message, so it
         // shouldn't hit the catch-all error log below.
+        final String? catalogDeviceId = _boardCatalogDeviceId(event.topic);
+        if (catalogDeviceId != null) {
+          _handleBoardCatalog(catalogDeviceId, payload);
+          continue;
+        }
+
         if (payload.trim().isEmpty) {
           final rawBytes = message.payload.message;
           if (rawBytes.isEmpty) {
@@ -915,6 +972,69 @@ class MqttDataSource implements IMqttDataSource {
       payload: jsonDecode(payload),
     ));
   }
+
+  /// Stores (or, for an empty payload, removes) [deviceId]'s catalog and
+  /// emits the full set.
+  void _handleBoardCatalog(String deviceId, String payload) {
+    if (payload.trim().isEmpty) {
+      Log.d(_tag, 'Board catalog cleared: $deviceId');
+      if (_boardCatalogs.remove(deviceId) == null) return;
+    } else {
+      final Object? json = jsonDecode(payload);
+      if (json is! Map<String, dynamic>) {
+        Log.w(_tag, 'Board catalog of $deviceId is not an object — ignored');
+        return;
+      }
+      Log.d(_tag, 'Board catalog received: $deviceId');
+      _boardCatalogs[deviceId] = json;
+    }
+    _boardCatalogController.add(Map.unmodifiable(_boardCatalogs));
+  }
+
+  /// Publishes [body] as JSON to [topic]; false when not connected.
+  bool _publishJson(String topic, Map<String, dynamic> body,
+      {bool retain = false}) {
+    final client = _client;
+    if (client == null ||
+        client.connectionStatus?.state != MqttConnectionState.connected) {
+      Log.w(_tag, '$topic skipped — not connected');
+      return false;
+    }
+    final builder = MqttClientPayloadBuilder();
+    builder.addUTF8String(jsonEncode(body));
+    client.publishMessage(topic, MqttQos.atLeastOnce, builder.payload!,
+        retain: retain);
+    Log.d(_tag, '$topic published: ${jsonEncode(body)}');
+    return true;
+  }
+
+  // @override
+  // Future<void> publishBoardContent(
+  //     String deviceId, Map<String, dynamic> body) async {
+  //   _publishJson(_topicBoardContentFor(deviceId), body, retain: true);
+  // }
+  //
+  // @override
+  // Future<void> publishPromoTrigger(Map<String, dynamic> body) async {
+  //   _publishJson(_topicPromoTrigger, body);
+  // }
+  //
+  // @override
+  // Future<void> publishPickupTableContent(Map<String, dynamic> body) async {
+  //   _publishJson(_topicPickuptableCommand, {'type': 'SET_CONTENT', ...body});
+  // }
+  @override
+  Future<bool> publishBoardContent(
+          String deviceId, Map<String, dynamic> body) async =>
+      _publishJson(_topicBoardContentFor(deviceId), body, retain: true);
+
+  @override
+  Future<bool> publishPromoTrigger(Map<String, dynamic> body) async =>
+      _publishJson(_topicPromoTrigger, body);
+
+  @override
+  Future<bool> publishPickupTableContent(Map<String, dynamic> body) async =>
+      _publishJson(_topicPickuptableCommand, {'type': 'SET_CONTENT', ...body});
 
   /// Leader-only: see the interface doc comment. Not retained — same
   /// reasoning as [publishStartCalibration]/[publishOrderReady] above,
@@ -1435,6 +1555,7 @@ class MqttDataSource implements IMqttDataSource {
     _nudofSwitchStatusController.close();
     _nudofOnlineController.close();
     _wledOnlineController.close();
+    _boardCatalogController.close();
     Log.d(_tag, 'Disposed');
   }
 }

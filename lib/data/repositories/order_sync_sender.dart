@@ -129,10 +129,20 @@ class OrderSyncSender {
   /// Order versions Flow Manager rejected for good.
   Stream<OrderSyncRejection> get rejections => _rejections.stream;
 
-  /// Whether orders still have to go out first: a tick is running or due
-  /// after a reconnect, or pending orders were not published yet. The Flow
-  /// Log waits while this is true (orders always send before logs).
-  bool get hasUnsentOrders => _ticking || _tickDue || _unsent > 0;
+  // /// Whether orders still have to go out first: a tick is running or due
+  // /// after a reconnect, or pending orders were not published yet. The Flow
+  // /// Log waits while this is true (orders always send before logs).
+  // bool get hasUnsentOrders => _ticking || _tickDue || _unsent > 0;
+  /// Whether orders still have to go out first: a tick is due (app start or
+  /// a reconnect, until a tick finishes) or pending orders were not
+  /// published yet. The Flow Log waits while this is true (orders always
+  /// send before logs).
+  ///
+  /// A tick merely running is not a reason: both senders tick every 2 s,
+  /// and when their timers line up the Flow Log tick always lands while the
+  /// order tick awaits its DB read, so the Flow Log almost never sent
+  /// (Shinjuku, 2026-12-19: 16 h behind).
+  bool get hasUnsentOrders => _tickDue || _unsent > 0;
 
   /// 1. Subscribes `order-ack` for the current and every later identity.
   /// 2. Tracks the connection: since when it is down (R4); on reconnect
@@ -140,6 +150,9 @@ class OrderSyncSender {
   /// 3. Ticks every [_tickInterval]; schedules the hourly sweep; deletes
   ///    old done orders.
   void _start() {
+    // Logs wait for the first tick, so the orders pending since the last
+    // run go out first.
+    _tickDue = true;
     _mqtt.identityStream.listen(_subscribeAck);
     final CloudIdentity? identity = _mqtt.identity;
     if (identity != null) _subscribeAck(identity);

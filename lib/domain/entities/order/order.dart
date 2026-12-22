@@ -56,9 +56,10 @@ abstract class Order with _$Order {
   /// Whether the order was cancelled at the POS.
   bool get isCancelled => cancelledAt != null;
 
-  /// Whether a finished drink goes to the pickup table (ORDER_READY).
-  /// A dine-in order is handed over by staff instead.
-  bool get usesPickupTable => orderType == OrderType.takeout;
+  // Every order goes to the pickup table now, dine-in included.
+  // /// Whether a finished drink goes to the pickup table (ORDER_READY).
+  // /// A dine-in order is handed over by staff instead.
+  // bool get usesPickupTable => orderType == OrderType.takeout;
 
   /// Whether nothing is left to do for the order: cancelled, or every item
   /// picked up (the DONE tab).
