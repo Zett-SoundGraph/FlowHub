@@ -50,6 +50,9 @@ extension _FlowHubCubitPosOrderExtension on FlowHubCubit {
   /// 3. Adds it to NEW, saves the live orders before acking, prints labels.
   Future<PosOrderAck> _createPosOrder(Order order) async {
     final DateTime now = DateTime.now();
+    // SOD on the first order when no SOD signal came (and EOD of a day left
+    // open), see flowhub_cubit_sod_eod.dart.
+    _sodForOrder(now);
     final Order created = order.copyWith(
       receivedAt: now,
       stateEnteredAt: now,

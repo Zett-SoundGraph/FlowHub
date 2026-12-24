@@ -5,7 +5,10 @@ import 'package:flowhub/domain/exception/base_exception.dart';
 import 'package:flowhub/domain/repositories/index.dart';
 import 'package:flowhub/domain/usecases/usecase.dart';
 
-typedef CompleteCookingParams = ({Order order, SubItem subItem});
+// typedef CompleteCookingParams = ({Order order, SubItem subItem});
+// reopened: the cup was moved back from DONE to CALL by hand (see
+// OrderRepository.completeCooking).
+typedef CompleteCookingParams = ({Order order, SubItem subItem, bool reopened});
 
 @injectable
 class CompleteCookingUseCase extends UseCase<bool, CompleteCookingParams> {
@@ -22,8 +25,11 @@ class CompleteCookingUseCase extends UseCase<bool, CompleteCookingParams> {
       // if (!params.order.usesPickupTable) {
       //   return const Right(true);
       // }
+      // final result = await orderRepository.completeCooking(
+      //     params.order, params.subItem);
       final result = await orderRepository.completeCooking(
-          params.order, params.subItem);
+          params.order, params.subItem,
+          reopened: params.reopened);
       return Right(result);
     } catch (e) {
       return Left(exceptionHandler.handle(e));

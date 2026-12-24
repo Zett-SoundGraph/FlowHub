@@ -18,6 +18,10 @@ import 'package:flowhub/presentation/cubit/device_setting/device_setting_cubit.d
 import 'package:flowhub/presentation/screens/nudof_management_screen/nudof_management_screen.dart';
 import 'package:flowhub/presentation/screens/pickup_table_theme_screen/pickup_table_theme_screen.dart';
 import 'package:flowhub/presentation/screens/board_content_screen/board_content_screen.dart';
+import 'package:flowhub/presentation/screens/staff_management_screen/staff_management_screen.dart';
+import 'package:flowhub/presentation/screens/label_queue_screen/label_queue_screen.dart';
+import 'package:flowhub/presentation/cubit/store_operation/store_operation_cubit.dart';
+import 'package:flowhub/presentation/cubit/known_devices/known_devices_cubit.dart';
 import 'package:flowhub/presentation/cubit/update_manager/update_manager_cubit.dart';
 import 'package:flowhub/presentation/cubit/update_manager/update_reminder_cubit.dart';
 import 'package:flowhub/presentation/screens/update_manager_screen/update_manager_screen.dart';
@@ -57,6 +61,9 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
   StreamSubscription<OrderSyncRejection>? _syncRejectionSubscription;
   // Log batches Flow Manager rejected for good (leader only).
   StreamSubscription<FlowLogRejection>? _logRejectionSubscription;
+  // EOD ran with orders still in progress (leader only).
+  StreamSubscription<int>? _eodPendingSubscription;
+  bool _eodDialogOpen = false;
 
   @override
   void initState() {
@@ -74,6 +81,15 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
       _logRejectionSubscription = _cubit.flowLogRejections.listen(
         _showLogRejection,
       );
+      _eodPendingSubscription = _cubit.stream
+          .map((FlowHubState s) => s.eodOpenOrderCount)
+          .distinct()
+          .listen((int count) {
+        if (count > 0) _showEodChoice();
+      });
+      if (_cubit.state.eodOpenOrderCount > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showEodChoice());
+      }
     }
   }
 
@@ -85,6 +101,7 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
     _posCancelSubscription?.cancel();
     _syncRejectionSubscription?.cancel();
     _logRejectionSubscription?.cancel();
+    _eodPendingSubscription?.cancel();
     _reminder?.close();
     _orderListController.dispose();
     _cubit.close();
@@ -146,6 +163,46 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
         ],
       ),
     );
+  }
+
+  /// EOD ran with orders still in progress: staff choose whether to DUMP
+  /// them or carry them over to the next day. Stays until they choose.
+  Future<void> _showEodChoice() async {
+    if (!mounted || _eodDialogOpen) {
+      return;
+    }
+    _eodDialogOpen = true;
+    final bool? dump = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) => BlocProvider<FlowHubCubit>.value(
+        value: _cubit,
+        child: BlocBuilder<FlowHubCubit, FlowHubState>(
+          builder: (BuildContext context, FlowHubState state) => AlertDialog(
+            title: Text('EOD ${state.eodPendingDate ?? ''}'),
+            content: Text(
+              '${state.eodOpenOrderCount} order(s) are still in progress.\n'
+              'DUMP them, or carry them over to the next day?',
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Carry over'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                style: TextButton.styleFrom(foregroundColor: Colors.red),
+                child: const Text('DUMP'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    _eodDialogOpen = false;
+    if (dump != null) {
+      await _cubit.resolveEodOpenOrders(dump: dump);
+    }
   }
 
   /// An order version Flow Manager rejected for good. Rare, and nothing for
@@ -287,6 +344,21 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
     );
   }
 
+  /// Opens the Label Queue screen (leader only).
+  void _openLabelQueue(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        // FlowHubCubit is provided inside this screen, not above the
+        // Navigator — re-provided for the pushed route.
+        builder: (_) => BlocProvider.value(
+          value: _cubit,
+          child: const LabelQueueScreen(),
+        ),
+      ),
+    );
+  }
+
   /// Reopens the keypad to edit a search that's already been committed
   /// (tapping the field itself, in either color state).
   void _editSearch() {
@@ -295,8 +367,8 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
   }
 
   /// Buckets [orders] into one of the 4 Figma tabs. Sorted oldest-first
-  /// (longest time waiting at the top) normally, or ascending by order
-  /// number once a search has been committed.
+  /// (longest time waiting at the top) normally — DONE newest-first — or
+  /// ascending by order number once a search has been committed.
   List<Order> _ordersForTab(List<Order> orders, OrderTab tab) {
     final bucket = orders.where((o) => o.currentTab == tab).toList();
     if (_searchCommitted && _searchInput.isNotEmpty) {
@@ -307,8 +379,21 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
       );
     } else {
       bucket.sort((a, b) {
+        // RECALL: orders with a cup being remade come first in BREW, in
+        // the order they were recalled.
+        if (tab == OrderTab.brew) {
+          final DateTime? aRecall = a.firstOpenRecallAt;
+          final DateTime? bRecall = b.firstOpenRecallAt;
+          if (aRecall != null && bRecall != null) {
+            return aRecall.compareTo(bRecall);
+          }
+          if (aRecall != null) return -1;
+          if (bRecall != null) return 1;
+        }
         final aTime = a.stateEnteredAt ?? DateTime.now();
         final bTime = b.stateEnteredAt ?? DateTime.now();
+        // DONE: the latest finished order first.
+        if (tab == OrderTab.done) return bTime.compareTo(aTime);
         return aTime.compareTo(bTime);
       });
     }
@@ -408,6 +493,15 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                               ? 'Leader'
                               : 'Follower',
                         ),
+                        // Label printing stopped (printer lost or a label
+                        // failed): tap to check the Label Queue.
+                        if (state.labelPrintPaused)
+                          _LabelPrintPausedBanner(
+                            scale: scale,
+                            count: state.labelQueue.length,
+                            printerOn: state.isPrinterConnected,
+                            onTap: () => _openLabelQueue(context),
+                          ),
                         FlowHubStatusTabBar(
                           scale: scale,
                           selected: _selectedTab,
@@ -468,6 +562,8 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                                               target,
                                             ),
                                         onRequestCancel: requestCancel,
+                                        onDump: () =>
+                                            _cubit.dumpOrder(order.orderNo),
                                         child: FlowHubOrderListItem(
                                           scale: scale,
                                           order: order,
@@ -599,6 +695,9 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                                   BlocProvider(
                                     create: (_) => getIt<FleetMonitorCubit>(),
                                   ),
+                                  BlocProvider(
+                                    create: (_) => getIt<KnownDevicesCubit>(),
+                                  ),
                                 ],
                                 child: const DeviceManagementScreen(),
                               ),
@@ -664,6 +763,26 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                             ),
                           );
                         },
+                        onStaffManagement: () {
+                          setState(() => _isDrawerOpen = false);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => BlocProvider(
+                                create: (_) =>
+                                    getIt<StoreOperationCubit>()..load(),
+                                child: const StaffManagementScreen(),
+                              ),
+                            ),
+                          );
+                        },
+                        onLabelQueue:
+                            FlowHubIdentity.role == FlowHubRole.leader
+                                ? () {
+                                    setState(() => _isDrawerOpen = false);
+                                    _openLabelQueue(context);
+                                  }
+                                : null,
                         onUpdateManager:
                             FlowHubIdentity.role == FlowHubRole.leader
                                 ? () {
@@ -683,6 +802,10 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                                   BlocProvider.value(value: _cubit),
                                   BlocProvider(
                                     create: (_) => getIt<DeviceSettingCubit>(),
+                                  ),
+                                  // QR Reader: the readers in the device list.
+                                  BlocProvider(
+                                    create: (_) => getIt<KnownDevicesCubit>(),
                                   ),
                                 ],
                                 child: const DeviceSettingScreen(),
@@ -809,11 +932,60 @@ class _FlowHubMainScreenState extends State<FlowHubMainScreen> {
                         ),
                       ),
                     ),
+                  // SOD running (leader, mirrored on followers): the screen
+                  // is dimmed and blocked
+                  // until the device check ends; orders keep coming in and
+                  // printing underneath.
+                  if (state.sodInProgress && !state.isCalibrating)
+                    Positioned.fill(child: _SodInProgressOverlay(scale: scale)),
                 ],
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Dims the screen while SOD runs: a small "SOD in progress" and a
+/// progress bar.
+class _SodInProgressOverlay extends StatelessWidget {
+  const _SodInProgressOverlay({required this.scale});
+
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.black.withValues(alpha: 0.6),
+      alignment: Alignment.center,
+      child: SizedBox(
+        width: 480 * scale,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              'SOD in progress...',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: flowhubFontFamily,
+                fontWeight: FontWeight.w600,
+                fontSize: 28 * scale,
+                color: Colors.white,
+              ),
+            ),
+            SizedBox(height: 24 * scale),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6 * scale),
+              child: LinearProgressIndicator(
+                minHeight: 10 * scale,
+                color: Colors.white,
+                backgroundColor: Colors.white24,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -836,6 +1008,8 @@ class _SwipeableOrderRow extends StatefulWidget {
   final void Function(OrderTab target) onMoveToTab;
   // Swiping a NEW order left (it has no previous tab) asks to cancel it.
   final VoidCallback onRequestCancel;
+  // Swiping a DONE order right (it has no next tab) marks it DUMP.
+  final VoidCallback? onDump;
   final Widget child;
 
   const _SwipeableOrderRow({
@@ -844,6 +1018,7 @@ class _SwipeableOrderRow extends StatefulWidget {
     required this.fromTab,
     required this.onMoveToTab,
     required this.onRequestCancel,
+    this.onDump,
     required this.child,
   });
 
@@ -867,8 +1042,17 @@ class _SwipeableOrderRowState extends State<_SwipeableOrderRow> {
     // NEW has no previous tab: a left swipe there cancels instead.
     final bool swipeCancels =
         !cancelled && widget.fromTab == OrderTab.newOrder;
+    // DONE has no next tab: a right swipe there marks the order DUMP (once).
+    final bool swipeDumps = !cancelled &&
+        widget.onDump != null &&
+        widget.fromTab == OrderTab.done &&
+        !widget.order.isDumped;
+    // final direction = switch ((
+    //   nextTab != null,
+    //   previousTab != null || swipeCancels,
+    // )) {
     final direction = switch ((
-      nextTab != null,
+      nextTab != null || swipeDumps,
       previousTab != null || swipeCancels,
     )) {
       (true, true) => DismissDirection.horizontal,
@@ -878,7 +1062,8 @@ class _SwipeableOrderRowState extends State<_SwipeableOrderRow> {
     };
 
     Widget? backing;
-    if (_progress > 0 && nextTab != null) {
+    // if (_progress > 0 && nextTab != null) {
+    if (_progress > 0 && (nextTab != null || swipeDumps)) {
       backing = _TabSwipeReveal(
         scale: widget.scale,
         fromTab: widget.fromTab,
@@ -910,6 +1095,13 @@ class _SwipeableOrderRowState extends State<_SwipeableOrderRow> {
                 previousTab == null &&
                 swipeCancels) {
               widget.onRequestCancel();
+              return false;
+            }
+            // The DUMP swipe springs back too: the order stays in DONE.
+            if (dismissDirection == DismissDirection.startToEnd &&
+                nextTab == null &&
+                swipeDumps) {
+              widget.onDump!();
               return false;
             }
             return true;
@@ -1019,6 +1211,16 @@ final Map<(OrderTab, bool), _TabSwipeRevealSpec> _swipeRevealSpecs = {
     textColor: Color(0xFF7A1414),
     labelOnLeft: false,
   ),
+  // DONE → DUMP (drag right; DONE has no next tab)
+  (OrderTab.done, true): const _TabSwipeRevealSpec(
+    baseColor: Color(0xFFE8CFCF),
+    accentColor: Color(0xFF8B3A3A),
+    accentStops: [0.1154, 0.20],
+    accentOpacities: [0.0, 0.2],
+    borderRadius: 24,
+    textColor: Color(0xFF5A1F1F),
+    labelOnLeft: true,
+  ),
   // DONE → CALL (drag left)
   (OrderTab.done, false): const _TabSwipeRevealSpec(
     baseColor: Color(0xFFBBE4B9),
@@ -1081,7 +1283,10 @@ class _TabSwipeReveal extends StatelessWidget {
                 padding: EdgeInsets.symmetric(horizontal: 48 * scale),
                 child: Text(
                   // No target tab: the NEW left swipe, which cancels.
-                  targetTab?.label ?? 'CANCEL',
+                  // targetTab?.label ?? 'CANCEL',
+                  // ...or the DONE right swipe, which marks DUMP.
+                  targetTab?.label ??
+                      (fromTab == OrderTab.done ? 'DUMP' : 'CANCEL'),
                   style: TextStyle(
                     fontFamily: 'LineSeedJP',
                     fontWeight: FontWeight.w800,
@@ -1139,6 +1344,61 @@ class _EmptyState extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown while label printing is stopped (see FlowHubState.labelPrintPaused):
+/// tapping it opens the Label Queue, where Reprint starts printing again.
+class _LabelPrintPausedBanner extends StatelessWidget {
+  final double scale;
+  final int count;
+  final bool printerOn;
+  final VoidCallback onTap;
+
+  const _LabelPrintPausedBanner({
+    required this.scale,
+    required this.count,
+    required this.printerOn,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final String text = printerOn
+        ? 'Label printing stopped — $count label(s) in the queue. '
+            'Tap to check them and press Reprint.'
+        : 'Label printer OFF — reconnecting. $count label(s) in the queue.';
+    return Material(
+      color: const Color(0xFFE93C3C),
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(
+            horizontal: 32 * scale,
+            vertical: 16 * scale,
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.print_disabled, color: Colors.white, size: 36 * scale),
+              SizedBox(width: 16 * scale),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(
+                    fontFamily: flowhubFontFamily,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 26 * scale,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right, color: Colors.white, size: 40 * scale),
+            ],
+          ),
         ),
       ),
     );

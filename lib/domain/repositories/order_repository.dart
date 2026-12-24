@@ -16,11 +16,14 @@ abstract class OrderRepository {
   Stream<({String orderNo, String menuName, String source})> get pickupCompleteStream;
   Stream<String> get calibrationStatusStream;
   Stream<String> get barcodeScanStream;
+  /// Like [barcodeScanStream], with the reader that sent the scan.
+  Stream<({String raw, String source})> get brewScanStream;
   /// Raw `beta/qr/complete` scan — see [OrderRepository] callers for how
   /// this is now the single source of truth for "this drink is done"
   /// across every production type.
   // Stream<String> get qrCompleteStream;
-  Stream<({String raw, String source})> get qrCompleteStream;
+  // Stream<({String raw, String source})> get qrCompleteStream;
+  Stream<({String raw, String source, String eventId})> get qrCompleteStream;
   Stream<FleetHeartbeatEvent> get fleetHeartbeatStream;
   Stream<Order> get kioskOrderStream;
   Stream<LeaderUpdateMessage> get leaderUpdateStream;
@@ -85,8 +88,20 @@ abstract class OrderRepository {
   /// See IMqttDataSource.wledOnlineByDevice's doc comment.
   Map<WledDevice, bool> get wledOnlineByDevice;
 
-  Future<bool> completeCooking(Order order, SubItem subItem);
+  // Future<bool> completeCooking(Order order, SubItem subItem);
+  /// [reopened]: the cup was moved back from DONE to CALL by hand; the
+  /// pickup table shows its grid but does not count it as a CALL scan.
+  Future<bool> completeCooking(Order order, SubItem subItem,
+      {bool reopened = false});
   Future<bool> completePickup(Order order);
   /// Tells the pickup table [orderNo] was cancelled.
   Future<bool> notifyOrderCancelled(String orderNo);
+  /// Tells the pickup table [orderNo] (display number) passed its DUMP time.
+  Future<bool> notifyOrderDump(String orderNo);
+  /// Tells the pickup table cup [seq] ([menuName]) of [orderNo] (display
+  /// number) was recalled to be remade.
+  Future<bool> notifyOrderRecall(String orderNo, int seq, String menuName);
+  /// Tells the pickup table [orderNo] (display number) was moved to DONE by
+  /// hand on FlowHub, so its guide/grid goes away.
+  Future<bool> notifyOrderDone(String orderNo);
 }

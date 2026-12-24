@@ -36,6 +36,14 @@ _Order _$OrderFromJson(Map<String, dynamic> json) => _Order(
       : DateTime.parse(json['cancelledAt'] as String),
   cancelledBy: json['cancelledBy'] as String?,
   pickedUpBy: json['pickedUpBy'] as String?,
+  dumpDueAt: json['dumpDueAt'] == null
+      ? null
+      : DateTime.parse(json['dumpDueAt'] as String),
+  dumpedAt: json['dumpedAt'] == null
+      ? null
+      : DateTime.parse(json['dumpedAt'] as String),
+  dumpPath: json['dumpPath'] as String?,
+  dumpedCupCount: (json['dumpedCupCount'] as num?)?.toInt(),
   orderType:
       $enumDecodeNullable(
         _$OrderTypeEnumMap,
@@ -65,10 +73,15 @@ Map<String, dynamic> _$OrderToJson(_Order instance) => <String, dynamic>{
   'cancelledAt': instance.cancelledAt?.toIso8601String(),
   'cancelledBy': instance.cancelledBy,
   'pickedUpBy': instance.pickedUpBy,
+  'dumpDueAt': instance.dumpDueAt?.toIso8601String(),
+  'dumpedAt': instance.dumpedAt?.toIso8601String(),
+  'dumpPath': instance.dumpPath,
+  'dumpedCupCount': instance.dumpedCupCount,
   'orderType': _$OrderTypeEnumMap[instance.orderType]!,
 };
 
 const _$OrderTypeEnumMap = {
   OrderType.takeout: 'takeout',
   OrderType.dineIn: 'dineIn',
+  OrderType.mixed: 'mixed',
 };

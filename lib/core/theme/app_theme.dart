@@ -5,6 +5,10 @@ import 'package:flutter/material.dart';
 /// ([AppTextStyles], formerly JetBrainsMono).
 const flowhubFontFamily = 'LineSeedJP';
 
+/// For letters LineSeedJP lacks (Hangul): LineSeedKR. The theme's body
+/// style carries it, so text under it falls back to it too.
+const flowhubFontFallback = <String>['LineSeedKR'];
+
 /// App-level text styles for printed order labels.
 /// Use these constants in widgets directly (e.g. in screenshot capture contexts
 /// where Theme.of(context) is not available).
@@ -21,6 +25,7 @@ class AppTextStyles {
   /// Left column's rotated order number + sequence (e.g. "M1027 . 02/02").
   static const TextStyle labelTitle = TextStyle(
     fontFamily: flowhubFontFamily,
+    fontFamilyFallback: flowhubFontFallback,
     fontWeight: FontWeight.w700,
     // fontSize: 64.0,
     // Smaller, to use less label paper.
@@ -33,6 +38,7 @@ class AppTextStyles {
   /// "[PRODUCT]" / "[OPTION]" section headers.
   static const TextStyle labelSectionHeader = TextStyle(
     fontFamily: flowhubFontFamily,
+    fontFamilyFallback: flowhubFontFallback,
     fontWeight: FontWeight.w700,
     // fontSize: 30.0,
     // 2 pt smaller, to use less label paper.
@@ -44,6 +50,7 @@ class AppTextStyles {
   /// The menu name line (e.g. "Banana Milk Latte").
   static const TextStyle labelMenuName = TextStyle(
     fontFamily: flowhubFontFamily,
+    fontFamilyFallback: flowhubFontFallback,
     fontWeight: FontWeight.w700,
     // fontSize: 26.0,
     // 2 pt smaller, to use less label paper.
@@ -55,6 +62,7 @@ class AppTextStyles {
   /// Version line + option list items — identical spec.
   static const TextStyle labelProduct = TextStyle(
     fontFamily: flowhubFontFamily,
+    fontFamilyFallback: flowhubFontFallback,
     fontWeight: FontWeight.w400,
     // fontSize: 24.0,
     // 2 pt smaller, to use less label paper.
@@ -67,6 +75,7 @@ class AppTextStyles {
   /// as its own named style since it's a semantically distinct section.
   static const TextStyle labelFooter = TextStyle(
     fontFamily: flowhubFontFamily,
+    fontFamilyFallback: flowhubFontFallback,
     fontWeight: FontWeight.w400,
     // fontSize: 22.0,
     // 2 pt smaller, to use less label paper.

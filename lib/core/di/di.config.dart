@@ -22,6 +22,7 @@ import '../../data/repositories/flow_installation_repository_impl.dart'
     as _i703;
 import '../../data/repositories/flow_log_repository_impl.dart' as _i330;
 import '../../data/repositories/hub_role_repository_impl.dart' as _i734;
+import '../../data/repositories/known_device_repository_impl.dart' as _i219;
 import '../../data/repositories/machine_repository_impl.dart' as _i1003;
 import '../../data/repositories/menu_repository_impl.dart' as _i668;
 import '../../data/repositories/mqtt_log_recorder.dart' as _i1000;
@@ -33,14 +34,21 @@ import '../../data/repositories/order_store_repository_impl.dart' as _i321;
 import '../../data/repositories/order_sync_sender.dart' as _i945;
 import '../../data/repositories/pos_order_repository_impl.dart' as _i130;
 import '../../data/repositories/printer_repository_impl.dart' as _i514;
+import '../../data/repositories/qr_routing_repository_impl.dart' as _i587;
 import '../../data/repositories/receipt_printer_repository_impl.dart' as _i211;
+import '../../data/repositories/sod_eod_repository_impl.dart' as _i970;
+import '../../data/repositories/store_operation_repository_impl.dart' as _i942;
 import '../../data/sources/local/caye_key_data_source.dart' as _i819;
 import '../../data/sources/local/hub_role_data_source.dart' as _i30;
+import '../../data/sources/local/known_device_data_source.dart' as _i709;
 import '../../data/sources/local/mqtt_log_local_data_source.dart' as _i761;
 import '../../data/sources/local/order_history_data_source.dart' as _i871;
 import '../../data/sources/local/order_local_data_source.dart' as _i146;
 import '../../data/sources/local/order_number_index.dart' as _i551;
 import '../../data/sources/local/pos_order_tombstone_data_source.dart' as _i588;
+import '../../data/sources/local/qr_routing_data_source.dart' as _i501;
+import '../../data/sources/local/sod_eod_data_source.dart' as _i433;
+import '../../data/sources/local/store_operation_data_source.dart' as _i589;
 import '../../data/sources/remote/app_control_data_source.dart' as _i82;
 import '../../data/sources/remote/caye_machine_data_source.dart' as _i422;
 import '../../data/sources/remote/cloud_mqtt_data_source.dart' as _i772;
@@ -62,6 +70,7 @@ import '../../domain/repositories/flow_installation_repository.dart' as _i597;
 import '../../domain/repositories/flow_log_repository.dart' as _i510;
 import '../../domain/repositories/hub_role_repository.dart' as _i857;
 import '../../domain/repositories/index.dart' as _i445;
+import '../../domain/repositories/known_device_repository.dart' as _i197;
 import '../../domain/repositories/machine_repository.dart' as _i958;
 import '../../domain/repositories/menu_repository.dart' as _i196;
 import '../../domain/repositories/nudof_repository.dart' as _i143;
@@ -70,7 +79,10 @@ import '../../domain/repositories/order_repository.dart' as _i507;
 import '../../domain/repositories/order_store_repository.dart' as _i601;
 import '../../domain/repositories/pos_order_repository.dart' as _i437;
 import '../../domain/repositories/printer_repository.dart' as _i115;
+import '../../domain/repositories/qr_routing_repository.dart' as _i1025;
 import '../../domain/repositories/receipt_printer_repository.dart' as _i85;
+import '../../domain/repositories/sod_eod_repository.dart' as _i639;
+import '../../domain/repositories/store_operation_repository.dart' as _i897;
 import '../../domain/usecases/append_order_history_usecase.dart' as _i7;
 import '../../domain/usecases/check_machine_availability_usecase.dart' as _i893;
 import '../../domain/usecases/clear_pickup_table_test_grid_usecase.dart'
@@ -82,6 +94,13 @@ import '../../domain/usecases/complete_pickup_usecase.dart' as _i500;
 import '../../domain/usecases/connect_order_socket_usecase.dart' as _i6;
 import '../../domain/usecases/create_pickup_table_test_orders_usecase.dart'
     as _i269;
+import '../../domain/usecases/device/observe_known_devices_usecase.dart'
+    as _i403;
+import '../../domain/usecases/device/register_known_device_usecase.dart'
+    as _i439;
+import '../../domain/usecases/device/remove_known_device_usecase.dart' as _i591;
+import '../../domain/usecases/device/replace_known_devices_usecase.dart'
+    as _i337;
 import '../../domain/usecases/device/set_update_busy_check_usecase.dart'
     as _i234;
 import '../../domain/usecases/disconnect_order_socket_usecase.dart' as _i479;
@@ -109,8 +128,12 @@ import '../../domain/usecases/get_recipe_timing_usecase.dart' as _i534;
 import '../../domain/usecases/get_recipe_version_usecase.dart' as _i279;
 import '../../domain/usecases/get_wled_online_snapshot_usecase.dart' as _i35;
 import '../../domain/usecases/notify_order_cancelled_usecase.dart' as _i644;
+import '../../domain/usecases/notify_order_done_usecase.dart' as _i1012;
+import '../../domain/usecases/notify_order_dump_usecase.dart' as _i22;
+import '../../domain/usecases/notify_order_recall_usecase.dart' as _i366;
 import '../../domain/usecases/observe_barcode_scan_usecase.dart' as _i174;
 import '../../domain/usecases/observe_board_catalogs_usecase.dart' as _i468;
+import '../../domain/usecases/observe_brew_scan_usecase.dart' as _i959;
 import '../../domain/usecases/observe_calibration_status_usecase.dart' as _i5;
 import '../../domain/usecases/observe_done_orders_usecase.dart' as _i122;
 import '../../domain/usecases/observe_fleet_heartbeats_usecase.dart' as _i398;
@@ -142,6 +165,9 @@ import '../../domain/usecases/publish_kiosk_update_usecase.dart' as _i265;
 import '../../domain/usecases/publish_leader_update_usecase.dart' as _i563;
 import '../../domain/usecases/publish_nudof_dispense_usecase.dart' as _i1065;
 import '../../domain/usecases/publish_wled_api_usecase.dart' as _i761;
+import '../../domain/usecases/qr_routing/observe_qr_routing_usecase.dart'
+    as _i822;
+import '../../domain/usecases/qr_routing/save_qr_routing_usecase.dart' as _i934;
 import '../../domain/usecases/reconnect_printer_usecase.dart' as _i593;
 import '../../domain/usecases/reset_pickup_table_theme_usecase.dart' as _i53;
 import '../../domain/usecases/resolve_menu_options_usecase.dart' as _i617;
@@ -159,7 +185,23 @@ import '../../domain/usecases/set_awaiting_detach_usecase.dart' as _i900;
 import '../../domain/usecases/set_caye_api_key_usecase.dart' as _i189;
 import '../../domain/usecases/set_nudof_power_usecase.dart' as _i875;
 import '../../domain/usecases/show_board_content_usecase.dart' as _i408;
+import '../../domain/usecases/sod_eod/get_pending_order_sync_count_usecase.dart'
+    as _i533;
+import '../../domain/usecases/sod_eod/get_sod_eod_record_usecase.dart' as _i179;
+import '../../domain/usecases/sod_eod/observe_sod_eod_signal_usecase.dart'
+    as _i1040;
+import '../../domain/usecases/sod_eod/publish_sod_eod_event_usecase.dart'
+    as _i416;
+import '../../domain/usecases/sod_eod/publish_store_status_usecase.dart'
+    as _i482;
+import '../../domain/usecases/sod_eod/save_sod_eod_record_usecase.dart' as _i69;
 import '../../domain/usecases/start_calibration_usecase.dart' as _i583;
+import '../../domain/usecases/store_operation/get_store_operation_settings_usecase.dart'
+    as _i74;
+import '../../domain/usecases/store_operation/observe_store_operation_settings_usecase.dart'
+    as _i529;
+import '../../domain/usecases/store_operation/save_store_operation_settings_usecase.dart'
+    as _i975;
 import '../../domain/usecases/sync_recipe_data_usecase.dart' as _i248;
 import '../../domain/usecases/trigger_promo_usecase.dart' as _i738;
 import '../../presentation/cubit/board_content/board_content_cubit.dart'
@@ -170,9 +212,13 @@ import '../../presentation/cubit/device_setting/device_setting_cubit.dart'
 import '../../presentation/cubit/fleet_monitor/fleet_monitor_cubit.dart'
     as _i102;
 import '../../presentation/cubit/flowhub/flowhub_cubit.dart' as _i112;
+import '../../presentation/cubit/known_devices/known_devices_cubit.dart'
+    as _i783;
 import '../../presentation/cubit/nudof/nudof_control_cubit.dart' as _i655;
 import '../../presentation/cubit/pickup_table_theme/pickup_table_theme_cubit.dart'
     as _i414;
+import '../../presentation/cubit/store_operation/store_operation_cubit.dart'
+    as _i1003;
 import '../../presentation/cubit/update_manager/update_manager_cubit.dart'
     as _i354;
 import '../../presentation/cubit/update_manager/update_reminder_cubit.dart'
@@ -194,15 +240,23 @@ _i174.GetIt $initGetIt(
     () => _i722.FlowHubSocketDataSource(),
   );
   gh.singleton<_i25.IMenuSheetDataSource>(() => _i25.MenuSheetDataSource());
+  gh.singleton<_i709.IKnownDeviceDataSource>(
+    () => _i709.KnownDeviceDataSource(),
+  );
   gh.singleton<_i819.ICayeKeyDataSource>(() => _i819.CayeKeyDataSource());
   gh.singleton<_i761.IMqttLogLocalDataSource>(
     () => _i761.MqttLogLocalDataSource(),
   );
+  gh.singleton<_i501.IQrRoutingDataSource>(() => _i501.QrRoutingDataSource());
   gh.lazySingleton<_i916.IMqttLogTapDataSource>(
     () => _i916.MqttLogTapDataSource(),
   );
   gh.singleton<_i82.IAppControlDataSource>(() => _i82.AppControlDataSource());
+  gh.singleton<_i433.ISodEodDataSource>(() => _i433.SodEodDataSource());
   gh.singleton<_i126.IMqttDataSource>(() => _i126.MqttDataSource());
+  gh.singleton<_i589.IStoreOperationDataSource>(
+    () => _i589.StoreOperationDataSource(),
+  );
   gh.singleton<_i772.ICloudMqttDataSource>(() => _i772.CloudMqttDataSource());
   gh.singleton<_i637.IBarcodeScanDataSource>(
     () => _i637.FlowHubBarcodeScanDataSource(),
@@ -245,13 +299,8 @@ _i174.GetIt $initGetIt(
   gh.factory<_i328.ObservePrinterStatusUseCase>(
     () => _i328.ObservePrinterStatusUseCase(gh<_i115.PrinterRepository>()),
   );
-  gh.lazySingleton<_i1000.MqttLogRecorder>(
-    () => _i1000.MqttLogRecorder(
-      gh<_i916.IMqttLogTapDataSource>(),
-      gh<_i761.IMqttLogLocalDataSource>(),
-      gh<_i551.OrderNumberIndex>(),
-      gh<_i772.ICloudMqttDataSource>(),
-    ),
+  gh.singleton<_i1025.QrRoutingRepository>(
+    () => _i587.QrRoutingRepositoryImpl(gh<_i501.IQrRoutingDataSource>()),
   );
   gh.factory<_i234.SetUpdateBusyCheckUseCase>(
     () => _i234.SetUpdateBusyCheckUseCase(gh<_i454.DeviceRepository>()),
@@ -322,12 +371,28 @@ _i174.GetIt $initGetIt(
   gh.factory<_i189.SetCayeApiKeyUseCase>(
     () => _i189.SetCayeApiKeyUseCase(gh<_i958.MachineRepository>()),
   );
+  gh.lazySingleton<_i639.SodEodRepository>(
+    () => _i970.SodEodRepositoryImpl(
+      gh<_i433.ISodEodDataSource>(),
+      gh<_i772.ICloudMqttDataSource>(),
+      gh<_i126.IMqttDataSource>(),
+    ),
+  );
   gh.factory<_i703.RestartAppUseCase>(
     () => _i703.RestartAppUseCase(gh<_i617.AppControlRepository>()),
   );
   gh.singleton<_i158.OrderHistoryRepository>(
     () =>
         _i1008.OrderHistoryRepositoryImpl(gh<_i871.IOrderHistoryDataSource>()),
+  );
+  gh.singleton<_i197.KnownDeviceRepository>(
+    () => _i219.KnownDeviceRepositoryImpl(gh<_i709.IKnownDeviceDataSource>()),
+  );
+  gh.factory<_i822.ObserveQrRoutingUseCase>(
+    () => _i822.ObserveQrRoutingUseCase(gh<_i1025.QrRoutingRepository>()),
+  );
+  gh.factory<_i934.SaveQrRoutingUseCase>(
+    () => _i934.SaveQrRoutingUseCase(gh<_i1025.QrRoutingRepository>()),
   );
   gh.singleton<_i196.MenuRepository>(
     () => _i668.MenuRepositoryImpl(gh<_i25.IMenuSheetDataSource>()),
@@ -343,6 +408,14 @@ _i174.GetIt $initGetIt(
   );
   gh.factory<_i738.TriggerPromoUseCase>(
     () => _i738.TriggerPromoUseCase(gh<_i459.BoardContentRepository>()),
+  );
+  gh.lazySingleton<_i1000.MqttLogRecorder>(
+    () => _i1000.MqttLogRecorder(
+      gh<_i916.IMqttLogTapDataSource>(),
+      gh<_i761.IMqttLogLocalDataSource>(),
+      gh<_i551.OrderNumberIndex>(),
+      gh<_i772.ICloudMqttDataSource>(),
+    ),
   );
   gh.singleton<_i85.ReceiptPrinterRepository>(
     () => _i211.ReceiptPrinterRepositoryImpl(
@@ -447,6 +520,12 @@ _i174.GetIt $initGetIt(
       gh<_i945.OrderSyncSender>(),
     ),
   );
+  gh.singleton<_i897.StoreOperationRepository>(
+    () => _i942.StoreOperationRepositoryImpl(
+      gh<_i589.IStoreOperationDataSource>(),
+      gh<_i126.IMqttDataSource>(),
+    ),
+  );
   gh.factory<_i110.CompleteCookingUseCase>(
     () => _i110.CompleteCookingUseCase(gh<_i445.OrderRepository>()),
   );
@@ -455,6 +534,15 @@ _i174.GetIt $initGetIt(
   );
   gh.factory<_i644.NotifyOrderCancelledUseCase>(
     () => _i644.NotifyOrderCancelledUseCase(gh<_i445.OrderRepository>()),
+  );
+  gh.factory<_i1012.NotifyOrderDoneUseCase>(
+    () => _i1012.NotifyOrderDoneUseCase(gh<_i445.OrderRepository>()),
+  );
+  gh.factory<_i22.NotifyOrderDumpUseCase>(
+    () => _i22.NotifyOrderDumpUseCase(gh<_i445.OrderRepository>()),
+  );
+  gh.factory<_i366.NotifyOrderRecallUseCase>(
+    () => _i366.NotifyOrderRecallUseCase(gh<_i445.OrderRepository>()),
   );
   gh.factory<_i537.PrintReceiptUseCase>(
     () => _i537.PrintReceiptUseCase(gh<_i85.ReceiptPrinterRepository>()),
@@ -486,6 +574,9 @@ _i174.GetIt $initGetIt(
   gh.factory<_i174.ObserveBarcodeScanUseCase>(
     () => _i174.ObserveBarcodeScanUseCase(gh<_i507.OrderRepository>()),
   );
+  gh.factory<_i959.ObserveBrewScanUseCase>(
+    () => _i959.ObserveBrewScanUseCase(gh<_i507.OrderRepository>()),
+  );
   gh.factory<_i5.ObserveCalibrationStatusUseCase>(
     () => _i5.ObserveCalibrationStatusUseCase(gh<_i507.OrderRepository>()),
   );
@@ -507,6 +598,18 @@ _i174.GetIt $initGetIt(
   gh.factory<_i356.SendPickupTableThemeUseCase>(
     () => _i356.SendPickupTableThemeUseCase(gh<_i507.OrderRepository>()),
   );
+  gh.factory<_i403.ObserveKnownDevicesUseCase>(
+    () => _i403.ObserveKnownDevicesUseCase(gh<_i197.KnownDeviceRepository>()),
+  );
+  gh.factory<_i439.RegisterKnownDeviceUseCase>(
+    () => _i439.RegisterKnownDeviceUseCase(gh<_i197.KnownDeviceRepository>()),
+  );
+  gh.factory<_i591.RemoveKnownDeviceUseCase>(
+    () => _i591.RemoveKnownDeviceUseCase(gh<_i197.KnownDeviceRepository>()),
+  );
+  gh.factory<_i337.ReplaceKnownDevicesUseCase>(
+    () => _i337.ReplaceKnownDevicesUseCase(gh<_i197.KnownDeviceRepository>()),
+  );
   gh.factory<_i102.FleetMonitorCubit>(
     () => _i102.FleetMonitorCubit(
       getFleetSnapshot: gh<_i26.GetFleetSnapshotUseCase>(),
@@ -525,6 +628,21 @@ _i174.GetIt $initGetIt(
       gh<_i597.FlowInstallationRepository>(),
     ),
   );
+  gh.factory<_i179.GetSodEodRecordUseCase>(
+    () => _i179.GetSodEodRecordUseCase(gh<_i639.SodEodRepository>()),
+  );
+  gh.factory<_i1040.ObserveSodEodSignalUseCase>(
+    () => _i1040.ObserveSodEodSignalUseCase(gh<_i639.SodEodRepository>()),
+  );
+  gh.factory<_i416.PublishSodEodEventUseCase>(
+    () => _i416.PublishSodEodEventUseCase(gh<_i639.SodEodRepository>()),
+  );
+  gh.factory<_i482.PublishStoreStatusUseCase>(
+    () => _i482.PublishStoreStatusUseCase(gh<_i639.SodEodRepository>()),
+  );
+  gh.factory<_i69.SaveSodEodRecordUseCase>(
+    () => _i69.SaveSodEodRecordUseCase(gh<_i639.SodEodRepository>()),
+  );
   gh.lazySingleton<_i601.OrderStoreRepository>(
     () => _i321.OrderStoreRepositoryImpl(
       gh<_i146.IOrderLocalDataSource>(),
@@ -537,6 +655,9 @@ _i174.GetIt $initGetIt(
   );
   gh.factory<_i7.AppendOrderHistoryUseCase>(
     () => _i7.AppendOrderHistoryUseCase(gh<_i158.OrderHistoryRepository>()),
+  );
+  gh.factory<_i783.KnownDevicesCubit>(
+    () => _i783.KnownDevicesCubit(gh<_i403.ObserveKnownDevicesUseCase>()),
   );
   gh.factory<_i208.GetLabelOptionsUseCase>(
     () => _i208.GetLabelOptionsUseCase(gh<_i196.MenuRepository>()),
@@ -579,6 +700,21 @@ _i174.GetIt $initGetIt(
   );
   gh.factory<_i474.SaveHubRoleUseCase>(
     () => _i474.SaveHubRoleUseCase(gh<_i857.HubRoleRepository>()),
+  );
+  gh.factory<_i74.GetStoreOperationSettingsUseCase>(
+    () => _i74.GetStoreOperationSettingsUseCase(
+      gh<_i897.StoreOperationRepository>(),
+    ),
+  );
+  gh.factory<_i529.ObserveStoreOperationSettingsUseCase>(
+    () => _i529.ObserveStoreOperationSettingsUseCase(
+      gh<_i897.StoreOperationRepository>(),
+    ),
+  );
+  gh.factory<_i975.SaveStoreOperationSettingsUseCase>(
+    () => _i975.SaveStoreOperationSettingsUseCase(
+      gh<_i897.StoreOperationRepository>(),
+    ),
   );
   gh.factory<_i776.CayeManagementCubit>(
     () => _i776.CayeManagementCubit(
@@ -634,15 +770,37 @@ _i174.GetIt $initGetIt(
       gh<_i194.MqttLogSyncSender>(),
     ),
   );
+  gh.factory<_i533.GetPendingOrderSyncCountUseCase>(
+    () =>
+        _i533.GetPendingOrderSyncCountUseCase(gh<_i601.OrderStoreRepository>()),
+  );
   gh.factory<_i112.FlowHubCubit>(
     () => _i112.FlowHubCubit(
       completeCooking: gh<_i110.CompleteCookingUseCase>(),
       completePickup: gh<_i500.CompletePickupUseCase>(),
       notifyOrderCancelled: gh<_i644.NotifyOrderCancelledUseCase>(),
+      notifyOrderDump: gh<_i22.NotifyOrderDumpUseCase>(),
+      notifyOrderRecall: gh<_i366.NotifyOrderRecallUseCase>(),
+      notifyOrderDone: gh<_i1012.NotifyOrderDoneUseCase>(),
+      getStoreOperationSettings: gh<_i74.GetStoreOperationSettingsUseCase>(),
+      getSodEodRecord: gh<_i179.GetSodEodRecordUseCase>(),
+      saveSodEodRecord: gh<_i69.SaveSodEodRecordUseCase>(),
+      observeSodEodSignal: gh<_i1040.ObserveSodEodSignalUseCase>(),
+      publishSodEodEvent: gh<_i416.PublishSodEodEventUseCase>(),
+      publishStoreStatus: gh<_i482.PublishStoreStatusUseCase>(),
+      getPendingOrderSyncCount: gh<_i533.GetPendingOrderSyncCountUseCase>(),
+      getFleetSnapshot: gh<_i26.GetFleetSnapshotUseCase>(),
+      observeFleetHeartbeats: gh<_i398.ObserveFleetHeartbeatsUseCase>(),
+      observeKnownDevices: gh<_i403.ObserveKnownDevicesUseCase>(),
+      registerKnownDevice: gh<_i439.RegisterKnownDeviceUseCase>(),
+      removeKnownDevice: gh<_i591.RemoveKnownDeviceUseCase>(),
+      replaceKnownDevices: gh<_i337.ReplaceKnownDevicesUseCase>(),
       connectOrderSocket: gh<_i6.ConnectOrderSocketUseCase>(),
       disconnectOrderSocket: gh<_i479.DisconnectOrderSocketUseCase>(),
       observeOrderConnection: gh<_i628.ObserveOrderConnectionUseCase>(),
-      observeBarcodeScan: gh<_i174.ObserveBarcodeScanUseCase>(),
+      observeBrewScan: gh<_i959.ObserveBrewScanUseCase>(),
+      observeQrRouting: gh<_i822.ObserveQrRoutingUseCase>(),
+      saveQrRouting: gh<_i934.SaveQrRoutingUseCase>(),
       observeQrComplete: gh<_i754.ObserveQrCompleteUseCase>(),
       observePickupComplete: gh<_i640.ObservePickupCompleteUseCase>(),
       observeKioskOrder: gh<_i999.ObserveKioskOrderUseCase>(),
@@ -708,6 +866,13 @@ _i174.GetIt $initGetIt(
       sendTimeSync: gh<_i627.SendTimeSyncUseCase>(),
       setCayeApiKey: gh<_i189.SetCayeApiKeyUseCase>(),
       publishWledApi: gh<_i761.PublishWledApiUseCase>(),
+    ),
+  );
+  gh.factory<_i1003.StoreOperationCubit>(
+    () => _i1003.StoreOperationCubit(
+      gh<_i74.GetStoreOperationSettingsUseCase>(),
+      gh<_i975.SaveStoreOperationSettingsUseCase>(),
+      gh<_i529.ObserveStoreOperationSettingsUseCase>(),
     ),
   );
   return getIt;

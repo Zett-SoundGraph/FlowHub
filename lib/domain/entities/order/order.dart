@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:flowhub/domain/entities/recall/recall_record.dart';
 import 'package:flowhub/domain/entities/sub_item/sub_item.dart';
 import 'package:flowhub/domain/enums/order_status.dart';
 import 'package:flowhub/domain/enums/order_type.dart';
@@ -43,6 +44,26 @@ abstract class Order with _$Order {
     // Device that recorded the pickup (e.g. `flow-pickup-table`, or this
     // Hub for a pickup completed by hand); sent through order sync.
     String? pickedUpBy,
+    // Set by the leader when the order has waited in CALL past the DUMP
+    // time (Store operation setting, default 60 minutes): FlowHub shows it
+    // as DUMP, the board drops it, and the pickup table is told
+    // (ORDER_DUMP). Clearing the cups then processes DUMP ([dumpedAt]).
+    // Cleared when the order goes back before CALL.
+    DateTime? dumpDueAt,
+    // DUMP processed for the whole order (the order label reads DUMP; its
+    // cups stay DONE until staff mark the ones thrown away): when the cups
+    // past the DUMP time were cleared, when staff swiped the DONE order
+    // right, or when DUMP was chosen at EOD.
+    DateTime? dumpedAt,
+    // How DUMP was processed for the order: [dumpPathAuto] (cups cleared
+    // past the DUMP time), [dumpPathManual] (DONE order swiped) or
+    // [dumpPathEod] (DUMP chosen at EOD). Set together with [dumpedAt].
+    String? dumpPath,
+    // Drinks thrown away when DUMP was processed: AUTO the drinks still in
+    // CALL (left on the table) when the cups were cleared, MANUAL the drinks
+    // of the order, EOD the drinks already in BREW or CALL. Counts the waste
+    // even when staff skip marking each cup.
+    int? dumpedCupCount,
     // Dine-in or takeout, from the kiosk / POS order (see OrderTypeMapper).
     // Takeout when the order doesn't say, and for a value an older or newer
     // Hub doesn't know (leader/update, saved snapshots).
@@ -55,6 +76,53 @@ abstract class Order with _$Order {
 
   /// Whether the order was cancelled at the POS.
   bool get isCancelled => cancelledAt != null;
+
+  /// Whether the order passed its DUMP time in CALL (see [dumpDueAt]).
+  bool get isDumpDue => dumpDueAt != null;
+
+  /// Whether DUMP was processed for the order (see [dumpedAt]).
+  bool get isDumped => dumpedAt != null;
+
+  /// Whether the order is past its DUMP time as it stands: due, and not
+  /// an order DUMPed before whose cup was then recalled (its remake is
+  /// shown and sent to the board like any other order).
+  bool get isDumpDueActive => isDumpDue && (!isDumped || isDumpActive);
+
+  /// [dumpPath]: the cups were cleared past the DUMP time.
+  static const String dumpPathAuto = 'AUTO';
+
+  /// [dumpPath]: staff swiped the DONE order.
+  static const String dumpPathManual = 'MANUAL';
+
+  /// [dumpPath]: DUMP was chosen at EOD.
+  static const String dumpPathEod = 'EOD';
+
+  /// Whether the order is DUMP as it stands: DUMP processed and no cup
+  /// recalled since (a late customer's remake). The DUMP fields stay either
+  /// way, for the reports.
+  bool get isDumpActive {
+    final DateTime? at = dumpedAt;
+    if (at == null) return false;
+    return !items.any(
+      (SubItem i) => i.recalls.any((RecallRecord r) => !r.recalledAt.isBefore(at)),
+    );
+  }
+
+  /// Whether a cup of the order is being remade (RECALL): the order goes
+  /// to the top of BREW.
+  bool get hasCupBeingRemade => items.any((SubItem i) => i.isBeingRemade);
+
+  /// The earliest open RECALL of the order's cups, null when none is open
+  /// — the order of recalled orders at the top of BREW.
+  DateTime? get firstOpenRecallAt {
+    DateTime? first;
+    for (final SubItem item in items) {
+      if (!item.isBeingRemade) continue;
+      final DateTime at = item.lastRecall!.recalledAt;
+      if (first == null || at.isBefore(first)) first = at;
+    }
+    return first;
+  }
 
   // Every order goes to the pickup table now, dine-in included.
   // /// Whether a finished drink goes to the pickup table (ORDER_READY).

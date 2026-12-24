@@ -35,7 +35,14 @@ abstract class KioskOrderRaw with _$KioskOrderRaw {
       language: language,
       orderType: OrderTypeMapper.fromRaw(orderType),
       drinkCount: items.length,
-      items: items.map((item) => item.toSubItem()).toList(),
+      // items: items.map((item) => item.toSubItem()).toList(),
+      // A cup without its own takeout / dine-in value takes the order's.
+      items: items
+          .map((item) => item.toSubItem().copyWith(
+                orderType: OrderTypeMapper.cupFromRaw(item.orderType) ??
+                    OrderTypeMapper.cupFromRaw(orderType),
+              ))
+          .toList(),
       receivedAt: now,
       stateEnteredAt: now,
     );
@@ -55,6 +62,9 @@ abstract class KioskOrderItemRaw with _$KioskOrderItemRaw {
     @Default('') String temp,
     @Default('') String size,
     @Default([]) List<SelectedOption> options,
+    // This cup's dine-in / takeout value (see OrderTypeMapper.cupFromRaw).
+    // ignore: invalid_annotation_target
+    @JsonKey(name: OrderTypeMapper.field) Object? orderType,
   }) = _KioskOrderItemRaw;
 
   factory KioskOrderItemRaw.fromJson(Map<String, dynamic> json) =>

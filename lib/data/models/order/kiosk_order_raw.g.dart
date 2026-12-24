@@ -46,6 +46,7 @@ _KioskOrderItemRaw _$KioskOrderItemRawFromJson(Map<String, dynamic> json) =>
               ?.map((e) => SelectedOption.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [],
+      orderType: json['orderType'],
     );
 
 Map<String, dynamic> _$KioskOrderItemRawToJson(_KioskOrderItemRaw instance) =>
@@ -56,4 +57,5 @@ Map<String, dynamic> _$KioskOrderItemRawToJson(_KioskOrderItemRaw instance) =>
       'temp': instance.temp,
       'size': instance.size,
       'options': instance.options,
+      'orderType': instance.orderType,
     };

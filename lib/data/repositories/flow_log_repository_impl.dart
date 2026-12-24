@@ -31,4 +31,16 @@ class FlowLogRepositoryImpl implements FlowLogRepository {
 
   @override
   Stream<FlowLogRejection> get rejections => _sender.rejections;
+
+  @override
+  void resolveCompleteScan(
+    String eventId, {
+    int? recallScan,
+    int? recallScansNeeded,
+  }) =>
+      _recorder.resolveCompleteScan(
+        eventId,
+        recallScan: recallScan,
+        recallScansNeeded: recallScansNeeded,
+      );
 }

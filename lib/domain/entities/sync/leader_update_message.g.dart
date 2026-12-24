@@ -25,6 +25,11 @@ _LeaderUpdateMessage _$LeaderUpdateMessageFromJson(Map<String, dynamic> json) =>
       isCayeConnected: json['isCayeConnected'] as bool? ?? false,
       doneCount: (json['doneCount'] as num?)?.toInt() ?? 0,
       doneDigest: json['doneDigest'] as String? ?? '',
+      sodInProgress: json['sodInProgress'] as bool? ?? false,
+      knownDevices: (json['knownDevices'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList(),
+      qrRouting: json['qrRouting'] as Map<String, dynamic>?,
     );
 
 Map<String, dynamic> _$LeaderUpdateMessageToJson(
@@ -43,4 +48,7 @@ Map<String, dynamic> _$LeaderUpdateMessageToJson(
   'isCayeConnected': instance.isCayeConnected,
   'doneCount': instance.doneCount,
   'doneDigest': instance.doneDigest,
+  'sodInProgress': instance.sodInProgress,
+  'knownDevices': instance.knownDevices,
+  'qrRouting': instance.qrRouting,
 };

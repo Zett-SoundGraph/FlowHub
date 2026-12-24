@@ -113,9 +113,15 @@ extension _FlowHubCubitBarcodeExtension on FlowHubCubit {
   /// [_applyProgressToSubItem]'s status==3 branch for what Caye's own
   /// signal still does instead (queue bookkeeping only).
   // void _handleQrComplete(String rawData) {
-  void _handleQrComplete(({String raw, String source}) event) {
+  // void _handleQrComplete(({String raw, String source}) event) {
+  void _handleQrComplete(
+    ({String raw, String source, String eventId}) event,
+  ) {
     final String rawData = event.raw;
     Log.d('FlowHub', 'Complete scan received: $rawData');
+    // Set when the scan counts toward a RECALL: the Flow Log then files it
+    // as beta/qr/recall instead of a complete scan (see finally below).
+    int? recallScan;
     try {
       final parsed = _parseLabelScan(rawData);
       if (parsed == null || parsed.seq == null) {
@@ -137,6 +143,13 @@ extension _FlowHubCubitBarcodeExtension on FlowHubCubit {
         Log.w('FlowHub', 'Complete scan: seq ${targetIndex + 1} out of range for ${order.orderNo}');
         return;
       }
+      // A cup already CALL or DONE: the scan counts toward a RECALL (see
+      // flowhub_cubit_recall.dart) and completes nothing.
+      if (this._isRecallScanTarget(order, targetIndex)) {
+        // this._countRecallScan(order, targetIndex, event.source);
+        recallScan = this._countRecallScan(order, targetIndex, event.source);
+        return;
+      }
 
       // A food label covers two items (one bag): both go to CALL.
       for (final int index in order.labelGroupOf(targetIndex)) {
@@ -144,7 +157,11 @@ extension _FlowHubCubitBarcodeExtension on FlowHubCubit {
           order.orderNo,
           // targetIndex,
           index,
-          (s) => s.copyWith(
+          // A remade cup (RECALL) ends its round at this scan.
+          // (s) => s.copyWith(
+          (s) => this
+              ._closeRecallRound(s, event.source.isEmpty ? null : event.source)
+              .copyWith(
             status: OrderStatus.ready,
             progress: 1.0,
             isExtracting: false,
@@ -165,6 +182,13 @@ extension _FlowHubCubitBarcodeExtension on FlowHubCubit {
       }
     } catch (e) {
       Log.e('FlowHub', 'Complete scan parse error: $e');
+    } finally {
+      _flowLog.resolveCompleteScan(
+        event.eventId,
+        recallScan: recallScan,
+        recallScansNeeded:
+            recallScan == null ? null : FlowHubCubit.recallScansNeeded,
+      );
     }
   }
 

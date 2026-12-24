@@ -173,4 +173,13 @@ class OrderStoreRepositoryImpl implements OrderStoreRepository {
 
   @override
   Stream<OrderSyncRejection> get rejections => _sender.rejections;
+
+  @override
+  Future<int> pendingSyncCount() async {
+    await _queue;
+    return (await _store.pending(limit: _pendingCountLimit)).length;
+  }
+
+  /// Upper bound of [pendingSyncCount] (more than a day of orders).
+  static const int _pendingCountLimit = 100000;
 }

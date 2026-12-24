@@ -7,7 +7,10 @@ import 'package:flowhub/core/theme/app_theme.dart';
 import 'package:flowhub/domain/entities/index.dart';
 import 'package:flowhub/presentation/cubit/flowhub/flowhub_cubit.dart';
 import 'package:flowhub/presentation/enums/index.dart';
+import 'package:flowhub/domain/enums/order_type.dart';
 
+import 'flowhub_dump_reason_dialog.dart';
+import 'flowhub_recall_reason_dialog.dart';
 import 'flowhub_recipe_dialog.dart';
 import 'flowhub_reprint_label_dialog.dart';
 
@@ -94,9 +97,33 @@ class FlowHubOrderListItem extends StatelessWidget {
             : FlowHubColors.orderNoText;
     final TextDecoration orderNoDecoration =
         cancelled ? TextDecoration.lineThrough : TextDecoration.none;
-    final bool canCancel =
-        onRequestCancel != null && !cancelled && tab != OrderTab.done;
+    // final bool canCancel =
+    //     onRequestCancel != null && !cancelled && tab != OrderTab.done;
+    // A DONE order can be cancelled too (staff long press).
+    final bool canCancel = onRequestCancel != null && !cancelled;
+    // Past its DUMP time, or a cup marked DUMP: the time pill reads DUMP,
+    // so it shows while the row is collapsed too.
+    // final bool showDump = !cancelled &&
+    //     (order.isDumpDue || order.items.any((SubItem i) => i.isDumped));
+    // A cup being remade (RECALL): the time pill reads RECALL instead.
+    final bool showRecall = !cancelled && order.hasCupBeingRemade;
+    // final bool showDump = !cancelled &&
+    //     !showRecall &&
+    //     (order.isDumpDue ||
+    //         order.isDumped ||
+    //         order.items.any((SubItem i) => i.isDumped));
+    // A DUMP order whose cup was recalled since keeps its DUMP fields, but
+    // shows as the remake it is now.
+    final bool showDump = !cancelled &&
+        !showRecall &&
+        (order.isDumpDueActive ||
+            order.isDumpActive ||
+            order.items.any((SubItem i) => i.isDumpActive));
     final avgProgress = order.aggregateProgress;
+    // No brew reader sends to a machine: the progress can't be known.
+    final bool showBrewProgress = context.select<FlowHubCubit, bool>(
+      (FlowHubCubit cubit) => cubit.state.showBrewProgress,
+    );
 
     const drinkBadgeLeft = 405.0;
     final foodBadgeLeft = drinkBadgeLeft + _drinkBadgeSize.width + 43;
@@ -259,7 +286,8 @@ class FlowHubOrderListItem extends StatelessWidget {
                   // badge cluster, 7 below its bottom edge (drink=62 tall,
                   // food=63 — using the taller one to derive the icons' shared
                   // bottom within the vertically-centered 122-tall card).
-                  if (tab == OrderTab.brew)
+                  // if (tab == OrderTab.brew)
+                  if (tab == OrderTab.brew && showBrewProgress)
                     Positioned(
                       left: drinkBadgeLeft * scale,
                       top: ((122 + _foodBadgeSize.height) / 2 + 7) * scale,
@@ -349,7 +377,13 @@ class FlowHubOrderListItem extends StatelessWidget {
                         height: 68 * scale,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: isDelayed
+                          // color: isDelayed
+                          // color: showDump
+                          color: showRecall
+                              ? _StatusPill._recallColor
+                              : showDump
+                              ? _StatusPill._dumpColor
+                              : isDelayed
                               ? const Color(0xFFE93C3C)
                               : (expanded
                                     ? Colors.white
@@ -357,7 +391,13 @@ class FlowHubOrderListItem extends StatelessWidget {
                           borderRadius: BorderRadius.circular(34 * scale),
                         ),
                         child: Text(
-                          '${elapsed.inMinutes.toString().padLeft(2, '0')}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}',
+                          // '${elapsed.inMinutes.toString().padLeft(2, '0')}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}',
+                          // showDump
+                          showRecall
+                              ? 'RECALL'
+                              : showDump
+                              ? 'DUMP'
+                              : '${elapsed.inMinutes.toString().padLeft(2, '0')}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}',
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.visible,
@@ -367,7 +407,9 @@ class FlowHubOrderListItem extends StatelessWidget {
                             fontSize: 36 * scale,
                             height: 50 / 36,
                             letterSpacing: -0.36 * scale,
-                            color: isDelayed
+                            // color: isDelayed
+                            // color: showDump || isDelayed
+                            color: showRecall || showDump || isDelayed
                                 ? Colors.white
                                 : FlowHubColors.orderNoText,
                           ),
@@ -653,6 +695,10 @@ class _OrderExpandPanel extends StatelessWidget {
               subItemIndex: i,
               subItem: order.items[i],
               cancelled: order.isCancelled,
+              // dumpDue: order.isDumpDue,
+              // dumped: order.isDumped,
+              dumpDue: order.isDumpDueActive,
+              dumped: order.isDumpActive,
               itemTime: _itemTime(order, order.items[i], now),
               onPrint: () => onPrintItem(i),
             ),
@@ -671,6 +717,12 @@ class _OrderItemRow extends StatelessWidget {
   final SubItem subItem;
   // The order was cancelled: the pill reads "Canceled" and stops cycling.
   final bool cancelled;
+  // The order passed its DUMP time in CALL (Order.isDumpDue): its CALL
+  // cups show DUMP.
+  final bool dumpDue;
+  // DUMP was processed for the order (Order.isDumped): its DONE cups can be
+  // marked DUMP.
+  final bool dumped;
   // This cup's own time and delay (see _OrderExpandPanel._itemTime).
   final ({Duration elapsed, bool delayed}) itemTime;
   final VoidCallback onPrint;
@@ -682,6 +734,8 @@ class _OrderItemRow extends StatelessWidget {
     required this.subItemIndex,
     required this.subItem,
     required this.cancelled,
+    required this.dumpDue,
+    required this.dumped,
     required this.itemTime,
     required this.onPrint,
   });
@@ -692,6 +746,82 @@ class _OrderItemRow extends StatelessWidget {
   // center at 52.
   static const _row1Center = 52.0;
   static const _row1Height = 80.0;
+
+  /// Status label tap: in an order marked DUMP, a DONE cup becomes DUMP and
+  /// a DUMP cup opens the DUMP popup (reason); a DONE cup of any other order
+  /// does nothing; any other cup steps forward as before.
+  void _onStatusTap(BuildContext context) {
+    final FlowHubCubit cubit = context.read<FlowHubCubit>();
+    // if (subItem.isDumped) {
+    if (subItem.isDumpActive) {
+      FlowHubDumpReasonDialog.show(
+        context: context,
+        scale: scale,
+        subItem: subItem,
+        onBackToDone: () => cubit.undoDumpItem(orderNo, subItemIndex),
+        onSave: (DumpReason reason, String? note, String? staff) =>
+            cubit.saveDumpReason(
+          orderNo,
+          subItemIndex,
+          reason: reason,
+          note: note,
+          staff: staff,
+        ),
+      );
+      return;
+    }
+    if (subItem.tab == OrderTab.done) {
+      if (dumped) cubit.dumpItem(orderNo, subItemIndex);
+      return;
+    }
+    cubit.cycleItemStatus(orderNo, subItemIndex);
+  }
+
+  /// RECALL scans of this cup still within the scan window (the row is
+  /// rebuilt every second); 0 once it has passed, even if the count was
+  /// never cleared (e.g. the app restarted meanwhile).
+  int get _recallScanCount {
+    final DateTime? at = subItem.recallScanAt;
+    if (subItem.recallScanCount <= 0 || at == null) return 0;
+    return DateTime.now().difference(at) <= FlowHubCubit.recallScanWindow
+        ? subItem.recallScanCount
+        : 0;
+  }
+
+  /// Whether a long press on the status label recalls this cup: CALL or
+  /// DONE, not food, order not cancelled.
+  bool get _canRecall =>
+      !cancelled &&
+      !subItem.isFood &&
+      (subItem.tab == OrderTab.call || subItem.tab == OrderTab.done);
+
+  /// Status label long press: RECALL by hand. Staff add the reason from
+  /// the RECALLED tag that then appears, where it can also be cancelled.
+  void _onStatusLongPress(BuildContext context) {
+    context.read<FlowHubCubit>().recallItem(orderNo, subItemIndex);
+  }
+
+  /// RECALLED tag tap: the RECALL popup (reason, and Cancel RECALL while
+  /// the cup is being remade).
+  void _openRecall(BuildContext context) {
+    final FlowHubCubit cubit = context.read<FlowHubCubit>();
+    FlowHubRecallReasonDialog.show(
+      context: context,
+      scale: scale,
+      subItem: subItem,
+      onCancelRecall: subItem.isBeingRemade && !cancelled
+          ? () => cubit.cancelRecall(orderNo, subItemIndex)
+          : null,
+      onSave: (RecallReason reason, String? note, String? staff) =>
+          cubit.saveRecallReason(
+        orderNo,
+        subItemIndex,
+        reason: reason,
+        note: note,
+        staff: staff,
+      ),
+    );
+  }
 
   void _openRecipe(BuildContext context) {
     final cubit = context.read<FlowHubCubit>();
@@ -787,12 +917,29 @@ class _OrderItemRow extends StatelessWidget {
                             ),
                           ),
                         ),
+                        // Takeout / dine-in: T / D (nothing when unknown).
+                        if (subItem.orderType == OrderType.takeout ||
+                            subItem.orderType == OrderType.dineIn) ...[
+                          SizedBox(width: 12 * scale),
+                          _OrderTypeTag(
+                            scale: scale,
+                            dineIn: subItem.orderType == OrderType.dineIn,
+                          ),
+                        ],
                         // if (subItem.tab == OrderTab.brew && subItem.ledColorHex != null) ...[
                         if (flowLightOnline &&
                             subItem.tab == OrderTab.brew &&
                             subItem.ledColorHex != null) ...[
                           SizedBox(width: 12 * scale),
                           _FlowLightTag(scale: scale, colorHex: subItem.ledColorHex!),
+                        ],
+                        if (subItem.isRecalled) ...[
+                          SizedBox(width: 12 * scale),
+                          _RecallTag(
+                            scale: scale,
+                            subItem: subItem,
+                            onTap: () => _openRecall(context),
+                          ),
                         ],
                       ],
                     ),
@@ -809,11 +956,19 @@ class _OrderItemRow extends StatelessWidget {
                       tab: subItem.tab,
                       progress: subItem.progress,
                       cancelled: cancelled,
-                      onTap: cancelled
-                          ? null
-                          : () => context
-                              .read<FlowHubCubit>()
-                              .cycleItemStatus(orderNo, subItemIndex),
+                      // dumped: subItem.isDumped,
+                      dumped: subItem.isDumpActive,
+                      dumpReasoned: subItem.hasDumpReason,
+                      dumpDue: dumpDue && subItem.tab == OrderTab.call,
+                      // onTap: cancelled
+                      //     ? null
+                      //     : () => context
+                      //         .read<FlowHubCubit>()
+                      //         .cycleItemStatus(orderNo, subItemIndex),
+                      onTap: cancelled ? null : () => _onStatusTap(context),
+                      recallScanCount: _recallScanCount,
+                      onLongPress:
+                          _canRecall ? () => _onStatusLongPress(context) : null,
                     ),
                   ),
                   Positioned(
@@ -1067,16 +1222,34 @@ class _StatusPill extends StatelessWidget {
   final double progress;
   // A cancelled order shows a red "Canceled" pill instead of its tab.
   final bool cancelled;
+  // DUMP cup (SubItem.isDumped): "DUMP", with a check once its reason was
+  // recorded (dumpReasoned).
+  final bool dumped;
+  final bool dumpReasoned;
+  // CALL cup of an order past its DUMP time: an outlined "DUMP".
+  final bool dumpDue;
   // Null: not tappable (a cancelled order no longer cycles).
   final VoidCallback? onTap;
+  // RECALL by QR in progress (SubItem.recallScanCount): "RECALL n/3".
+  final int recallScanCount;
+  // RECALL by hand (CALL / DONE cups); null when the cup can't be recalled.
+  final VoidCallback? onLongPress;
 
   const _StatusPill({
     required this.scale,
     required this.tab,
     required this.progress,
     this.cancelled = false,
+    this.dumped = false,
+    this.dumpReasoned = false,
+    this.dumpDue = false,
     required this.onTap,
+    this.recallScanCount = 0,
+    this.onLongPress,
   });
+
+  static const Color _dumpColor = Color(0xFF8B3A3A);
+  static const Color _recallColor = Color(0xFF5B4BB7);
 
   /// The pill's visible geometry (176x54) is small relative to a finger, so
   /// the tap target extends this far beyond it on every side — the caller
@@ -1114,10 +1287,73 @@ class _StatusPill extends StatelessWidget {
     );
   }
 
+  /// DUMP label: solid for a DUMP cup (with a check once a reason was
+  /// recorded), outlined for a CALL cup past the DUMP time.
+  Widget _dump({required bool solid, required bool checked}) {
+    final Color fg = solid ? Colors.white : _dumpColor;
+    return Container(
+      width: 176 * scale,
+      height: 54 * scale,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: solid ? _dumpColor : Colors.white,
+        border: solid ? null : Border.all(color: _dumpColor, width: 3 * scale),
+        borderRadius: BorderRadius.circular(16 * scale),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            'DUMP',
+            style: TextStyle(
+              fontFamily: flowhubFontFamily,
+              fontWeight: FontWeight.w700,
+              fontSize: 24 * scale,
+              height: 44 / 24,
+              color: fg,
+            ),
+          ),
+          if (checked) ...<Widget>[
+            SizedBox(width: 8 * scale),
+            Icon(Icons.check_circle, size: 28 * scale, color: fg),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// RECALL scan progress, outlined: "RECALL 1/3".
+  Widget _recallProgress() {
+    return Container(
+      width: 176 * scale,
+      height: 54 * scale,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: _recallColor, width: 3 * scale),
+        borderRadius: BorderRadius.circular(16 * scale),
+      ),
+      child: Text(
+        'RECALL $recallScanCount/${FlowHubCubit.recallScansNeeded}',
+        maxLines: 1,
+        style: TextStyle(
+          fontFamily: flowhubFontFamily,
+          fontWeight: FontWeight.w700,
+          fontSize: 22 * scale,
+          height: 44 / 22,
+          color: _recallColor,
+        ),
+      ),
+    );
+  }
+
   Widget _pill() {
     if (cancelled) {
       return _solid('Canceled', FlowHubColors.cancelRed, Colors.white);
     }
+    if (recallScanCount > 0) return _recallProgress();
+    if (dumped) return _dump(solid: true, checked: dumpReasoned);
+    if (dumpDue) return _dump(solid: false, checked: false);
     switch (tab) {
       case OrderTab.newOrder:
         return _solid('New', const Color(0xFFE5F0F7), const Color(0x941A1C1E));
@@ -1134,10 +1370,69 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: EdgeInsets.all(touchPadding * scale),
         child: _pill(),
+      ),
+    );
+  }
+}
+
+/// RECALLED tag next to a recalled cup's name: solid while the cup is being
+/// remade, outlined once done; "×n" after more than one RECALL, and a check
+/// once a reason was recorded for the latest. Tapping it opens the RECALL
+/// popup.
+class _RecallTag extends StatelessWidget {
+  final double scale;
+  final SubItem subItem;
+  final VoidCallback onTap;
+
+  const _RecallTag({
+    required this.scale,
+    required this.subItem,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool open = subItem.isBeingRemade;
+    final Color fg = open ? Colors.white : _StatusPill._recallColor;
+    final int count = subItem.recalls.length;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        height: 48 * scale,
+        padding: EdgeInsets.symmetric(horizontal: 16 * scale),
+        decoration: BoxDecoration(
+          color: open ? _StatusPill._recallColor : Colors.white,
+          border: open
+              ? null
+              : Border.all(color: _StatusPill._recallColor, width: 2 * scale),
+          borderRadius: BorderRadius.circular(8 * scale),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              count > 1 ? 'RECALLED ×$count' : 'RECALLED',
+              maxLines: 1,
+              style: TextStyle(
+                fontFamily: flowhubFontFamily,
+                fontWeight: FontWeight.w700,
+                fontSize: 22 * scale,
+                height: 40 / 22,
+                color: fg,
+              ),
+            ),
+            if (subItem.lastRecall?.hasReason ?? false) ...<Widget>[
+              SizedBox(width: 6 * scale),
+              Icon(Icons.check_circle, size: 24 * scale, color: fg),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -1154,6 +1449,10 @@ class _BrewPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // No brew reader sends to a machine: the progress can't be known.
+    final bool showProgress = context.select<FlowHubCubit, bool>(
+      (FlowHubCubit cubit) => cubit.state.showBrewProgress,
+    );
     return Container(
       width: 176 * scale,
       height: 54 * scale,
@@ -1173,7 +1472,8 @@ class _BrewPill extends StatelessWidget {
           Positioned.fill(
             child: FractionallySizedBox(
               alignment: Alignment.centerLeft,
-              widthFactor: progress.clamp(0.0, 1.0),
+              // widthFactor: progress.clamp(0.0, 1.0),
+              widthFactor: showProgress ? progress.clamp(0.0, 1.0) : 0.0,
               child: Container(color: FlowHubColors.progressFill),
             ),
           ),
@@ -1269,6 +1569,40 @@ class _QrButton extends StatelessWidget {
           'assets/images/QR.png',
           width: 24.89 * scale,
           height: 24.89 * scale,
+        ),
+      ),
+    );
+  }
+}
+
+/// T (takeout) or D (dine-in) next to a cup's menu name: a hint for the cup
+/// and lid. From the tax rate staff chose at the POS, so it can be wrong.
+class _OrderTypeTag extends StatelessWidget {
+  const _OrderTypeTag({required this.scale, required this.dineIn});
+
+  final double scale;
+  final bool dineIn;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color =
+        dineIn ? const Color(0xFF2E6B3F) : const Color(0xFF34506E);
+    return Container(
+      width: 40 * scale,
+      height: 40 * scale,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        border: Border.all(color: color, width: 2 * scale),
+        borderRadius: BorderRadius.circular(8 * scale),
+      ),
+      child: Text(
+        dineIn ? 'D' : 'T',
+        style: TextStyle(
+          fontFamily: flowhubFontFamily,
+          fontWeight: FontWeight.w700,
+          fontSize: 26 * scale,
+          height: 1,
+          color: color,
         ),
       ),
     );

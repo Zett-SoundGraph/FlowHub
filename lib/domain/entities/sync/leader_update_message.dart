@@ -40,6 +40,16 @@ abstract class LeaderUpdateMessage with _$LeaderUpdateMessage {
     // follower check its own DONE list and ask for a resync when it differs.
     @Default(0) int doneCount,
     @Default('') String doneDigest,
+    // SOD running on the leader: a follower dims its screen the same way.
+    // New field; a follower without it ignores it.
+    @Default(false) bool sodInProgress,
+    // The leader's device list (Device Management), ids in order; a
+    // follower shows the same list. New field: null from a leader without
+    // it, and then the follower keeps the list it has.
+    List<String>? knownDevices,
+    // The leader's QR reader settings (QrRoutingSettings JSON); a follower
+    // shows the same. New field: null from a leader without it.
+    Map<String, dynamic>? qrRouting,
   }) = _LeaderUpdateMessage;
 
   factory LeaderUpdateMessage.fromJson(Map<String, dynamic> json) =>

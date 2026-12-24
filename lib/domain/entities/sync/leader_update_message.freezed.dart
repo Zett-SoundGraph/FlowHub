@@ -30,7 +30,14 @@ mixin _$LeaderUpdateMessage {
  bool get isConnected; bool get isCayeConnected;// DONE orders are not in [orders]: they go out once on
 // `beta/flowhub/leader/done` (see DoneOrdersMessage). These let a
 // follower check its own DONE list and ask for a resync when it differs.
- int get doneCount; String get doneDigest;
+ int get doneCount; String get doneDigest;// SOD running on the leader: a follower dims its screen the same way.
+// New field; a follower without it ignores it.
+ bool get sodInProgress;// The leader's device list (Device Management), ids in order; a
+// follower shows the same list. New field: null from a leader without
+// it, and then the follower keeps the list it has.
+ List<String>? get knownDevices;// The leader's QR reader settings (QrRoutingSettings JSON); a follower
+// shows the same. New field: null from a leader without it.
+ Map<String, dynamic>? get qrRouting;
 /// Create a copy of LeaderUpdateMessage
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -43,16 +50,16 @@ $LeaderUpdateMessageCopyWith<LeaderUpdateMessage> get copyWith => _$LeaderUpdate
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LeaderUpdateMessage&&(identical(other.updateType, updateType) || other.updateType == updateType)&&(identical(other.boardName, boardName) || other.boardName == boardName)&&(identical(other.eventId, eventId) || other.eventId == eventId)&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.orders, orders)&&(identical(other.isCalibrating, isCalibrating) || other.isCalibrating == isCalibrating)&&(identical(other.calibrationHeight, calibrationHeight) || other.calibrationHeight == calibrationHeight)&&(identical(other.isPrinterConnected, isPrinterConnected) || other.isPrinterConnected == isPrinterConnected)&&(identical(other.isLabelAttached, isLabelAttached) || other.isLabelAttached == isLabelAttached)&&(identical(other.isConnected, isConnected) || other.isConnected == isConnected)&&(identical(other.isCayeConnected, isCayeConnected) || other.isCayeConnected == isCayeConnected)&&(identical(other.doneCount, doneCount) || other.doneCount == doneCount)&&(identical(other.doneDigest, doneDigest) || other.doneDigest == doneDigest));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LeaderUpdateMessage&&(identical(other.updateType, updateType) || other.updateType == updateType)&&(identical(other.boardName, boardName) || other.boardName == boardName)&&(identical(other.eventId, eventId) || other.eventId == eventId)&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.orders, orders)&&(identical(other.isCalibrating, isCalibrating) || other.isCalibrating == isCalibrating)&&(identical(other.calibrationHeight, calibrationHeight) || other.calibrationHeight == calibrationHeight)&&(identical(other.isPrinterConnected, isPrinterConnected) || other.isPrinterConnected == isPrinterConnected)&&(identical(other.isLabelAttached, isLabelAttached) || other.isLabelAttached == isLabelAttached)&&(identical(other.isConnected, isConnected) || other.isConnected == isConnected)&&(identical(other.isCayeConnected, isCayeConnected) || other.isCayeConnected == isCayeConnected)&&(identical(other.doneCount, doneCount) || other.doneCount == doneCount)&&(identical(other.doneDigest, doneDigest) || other.doneDigest == doneDigest)&&(identical(other.sodInProgress, sodInProgress) || other.sodInProgress == sodInProgress)&&const DeepCollectionEquality().equals(other.knownDevices, knownDevices)&&const DeepCollectionEquality().equals(other.qrRouting, qrRouting));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,updateType,boardName,eventId,version,const DeepCollectionEquality().hash(orders),isCalibrating,calibrationHeight,isPrinterConnected,isLabelAttached,isConnected,isCayeConnected,doneCount,doneDigest);
+int get hashCode => Object.hash(runtimeType,updateType,boardName,eventId,version,const DeepCollectionEquality().hash(orders),isCalibrating,calibrationHeight,isPrinterConnected,isLabelAttached,isConnected,isCayeConnected,doneCount,doneDigest,sodInProgress,const DeepCollectionEquality().hash(knownDevices),const DeepCollectionEquality().hash(qrRouting));
 
 @override
 String toString() {
-  return 'LeaderUpdateMessage(updateType: $updateType, boardName: $boardName, eventId: $eventId, version: $version, orders: $orders, isCalibrating: $isCalibrating, calibrationHeight: $calibrationHeight, isPrinterConnected: $isPrinterConnected, isLabelAttached: $isLabelAttached, isConnected: $isConnected, isCayeConnected: $isCayeConnected, doneCount: $doneCount, doneDigest: $doneDigest)';
+  return 'LeaderUpdateMessage(updateType: $updateType, boardName: $boardName, eventId: $eventId, version: $version, orders: $orders, isCalibrating: $isCalibrating, calibrationHeight: $calibrationHeight, isPrinterConnected: $isPrinterConnected, isLabelAttached: $isLabelAttached, isConnected: $isConnected, isCayeConnected: $isCayeConnected, doneCount: $doneCount, doneDigest: $doneDigest, sodInProgress: $sodInProgress, knownDevices: $knownDevices, qrRouting: $qrRouting)';
 }
 
 
@@ -63,7 +70,7 @@ abstract mixin class $LeaderUpdateMessageCopyWith<$Res>  {
   factory $LeaderUpdateMessageCopyWith(LeaderUpdateMessage value, $Res Function(LeaderUpdateMessage) _then) = _$LeaderUpdateMessageCopyWithImpl;
 @useResult
 $Res call({
- String updateType, String boardName, String eventId, int version, List<Order> orders, bool isCalibrating, int calibrationHeight, bool isPrinterConnected, bool isLabelAttached, bool isConnected, bool isCayeConnected, int doneCount, String doneDigest
+ String updateType, String boardName, String eventId, int version, List<Order> orders, bool isCalibrating, int calibrationHeight, bool isPrinterConnected, bool isLabelAttached, bool isConnected, bool isCayeConnected, int doneCount, String doneDigest, bool sodInProgress, List<String>? knownDevices, Map<String, dynamic>? qrRouting
 });
 
 
@@ -80,7 +87,7 @@ class _$LeaderUpdateMessageCopyWithImpl<$Res>
 
 /// Create a copy of LeaderUpdateMessage
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? updateType = null,Object? boardName = null,Object? eventId = null,Object? version = null,Object? orders = null,Object? isCalibrating = null,Object? calibrationHeight = null,Object? isPrinterConnected = null,Object? isLabelAttached = null,Object? isConnected = null,Object? isCayeConnected = null,Object? doneCount = null,Object? doneDigest = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? updateType = null,Object? boardName = null,Object? eventId = null,Object? version = null,Object? orders = null,Object? isCalibrating = null,Object? calibrationHeight = null,Object? isPrinterConnected = null,Object? isLabelAttached = null,Object? isConnected = null,Object? isCayeConnected = null,Object? doneCount = null,Object? doneDigest = null,Object? sodInProgress = null,Object? knownDevices = freezed,Object? qrRouting = freezed,}) {
   return _then(_self.copyWith(
 updateType: null == updateType ? _self.updateType : updateType // ignore: cast_nullable_to_non_nullable
 as String,boardName: null == boardName ? _self.boardName : boardName // ignore: cast_nullable_to_non_nullable
@@ -95,7 +102,10 @@ as bool,isConnected: null == isConnected ? _self.isConnected : isConnected // ig
 as bool,isCayeConnected: null == isCayeConnected ? _self.isCayeConnected : isCayeConnected // ignore: cast_nullable_to_non_nullable
 as bool,doneCount: null == doneCount ? _self.doneCount : doneCount // ignore: cast_nullable_to_non_nullable
 as int,doneDigest: null == doneDigest ? _self.doneDigest : doneDigest // ignore: cast_nullable_to_non_nullable
-as String,
+as String,sodInProgress: null == sodInProgress ? _self.sodInProgress : sodInProgress // ignore: cast_nullable_to_non_nullable
+as bool,knownDevices: freezed == knownDevices ? _self.knownDevices : knownDevices // ignore: cast_nullable_to_non_nullable
+as List<String>?,qrRouting: freezed == qrRouting ? _self.qrRouting : qrRouting // ignore: cast_nullable_to_non_nullable
+as Map<String, dynamic>?,
   ));
 }
 
@@ -180,10 +190,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String updateType,  String boardName,  String eventId,  int version,  List<Order> orders,  bool isCalibrating,  int calibrationHeight,  bool isPrinterConnected,  bool isLabelAttached,  bool isConnected,  bool isCayeConnected,  int doneCount,  String doneDigest)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String updateType,  String boardName,  String eventId,  int version,  List<Order> orders,  bool isCalibrating,  int calibrationHeight,  bool isPrinterConnected,  bool isLabelAttached,  bool isConnected,  bool isCayeConnected,  int doneCount,  String doneDigest,  bool sodInProgress,  List<String>? knownDevices,  Map<String, dynamic>? qrRouting)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _LeaderUpdateMessage() when $default != null:
-return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_that.orders,_that.isCalibrating,_that.calibrationHeight,_that.isPrinterConnected,_that.isLabelAttached,_that.isConnected,_that.isCayeConnected,_that.doneCount,_that.doneDigest);case _:
+return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_that.orders,_that.isCalibrating,_that.calibrationHeight,_that.isPrinterConnected,_that.isLabelAttached,_that.isConnected,_that.isCayeConnected,_that.doneCount,_that.doneDigest,_that.sodInProgress,_that.knownDevices,_that.qrRouting);case _:
   return orElse();
 
 }
@@ -201,10 +211,10 @@ return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String updateType,  String boardName,  String eventId,  int version,  List<Order> orders,  bool isCalibrating,  int calibrationHeight,  bool isPrinterConnected,  bool isLabelAttached,  bool isConnected,  bool isCayeConnected,  int doneCount,  String doneDigest)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String updateType,  String boardName,  String eventId,  int version,  List<Order> orders,  bool isCalibrating,  int calibrationHeight,  bool isPrinterConnected,  bool isLabelAttached,  bool isConnected,  bool isCayeConnected,  int doneCount,  String doneDigest,  bool sodInProgress,  List<String>? knownDevices,  Map<String, dynamic>? qrRouting)  $default,) {final _that = this;
 switch (_that) {
 case _LeaderUpdateMessage():
-return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_that.orders,_that.isCalibrating,_that.calibrationHeight,_that.isPrinterConnected,_that.isLabelAttached,_that.isConnected,_that.isCayeConnected,_that.doneCount,_that.doneDigest);case _:
+return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_that.orders,_that.isCalibrating,_that.calibrationHeight,_that.isPrinterConnected,_that.isLabelAttached,_that.isConnected,_that.isCayeConnected,_that.doneCount,_that.doneDigest,_that.sodInProgress,_that.knownDevices,_that.qrRouting);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -221,10 +231,10 @@ return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String updateType,  String boardName,  String eventId,  int version,  List<Order> orders,  bool isCalibrating,  int calibrationHeight,  bool isPrinterConnected,  bool isLabelAttached,  bool isConnected,  bool isCayeConnected,  int doneCount,  String doneDigest)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String updateType,  String boardName,  String eventId,  int version,  List<Order> orders,  bool isCalibrating,  int calibrationHeight,  bool isPrinterConnected,  bool isLabelAttached,  bool isConnected,  bool isCayeConnected,  int doneCount,  String doneDigest,  bool sodInProgress,  List<String>? knownDevices,  Map<String, dynamic>? qrRouting)?  $default,) {final _that = this;
 switch (_that) {
 case _LeaderUpdateMessage() when $default != null:
-return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_that.orders,_that.isCalibrating,_that.calibrationHeight,_that.isPrinterConnected,_that.isLabelAttached,_that.isConnected,_that.isCayeConnected,_that.doneCount,_that.doneDigest);case _:
+return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_that.orders,_that.isCalibrating,_that.calibrationHeight,_that.isPrinterConnected,_that.isLabelAttached,_that.isConnected,_that.isCayeConnected,_that.doneCount,_that.doneDigest,_that.sodInProgress,_that.knownDevices,_that.qrRouting);case _:
   return null;
 
 }
@@ -236,7 +246,7 @@ return $default(_that.updateType,_that.boardName,_that.eventId,_that.version,_th
 @JsonSerializable()
 
 class _LeaderUpdateMessage implements LeaderUpdateMessage {
-  const _LeaderUpdateMessage({this.updateType = 'orders_snapshot', this.boardName = 'flowhubF', this.eventId = '', this.version = 0, final  List<Order> orders = const [], this.isCalibrating = false, this.calibrationHeight = 920, this.isPrinterConnected = false, this.isLabelAttached = false, this.isConnected = false, this.isCayeConnected = false, this.doneCount = 0, this.doneDigest = ''}): _orders = orders;
+  const _LeaderUpdateMessage({this.updateType = 'orders_snapshot', this.boardName = 'flowhubF', this.eventId = '', this.version = 0, final  List<Order> orders = const [], this.isCalibrating = false, this.calibrationHeight = 920, this.isPrinterConnected = false, this.isLabelAttached = false, this.isConnected = false, this.isCayeConnected = false, this.doneCount = 0, this.doneDigest = '', this.sodInProgress = false, final  List<String>? knownDevices, final  Map<String, dynamic>? qrRouting}): _orders = orders,_knownDevices = knownDevices,_qrRouting = qrRouting;
   factory _LeaderUpdateMessage.fromJson(Map<String, dynamic> json) => _$LeaderUpdateMessageFromJson(json);
 
 @override@JsonKey() final  String updateType;
@@ -273,6 +283,37 @@ class _LeaderUpdateMessage implements LeaderUpdateMessage {
 // follower check its own DONE list and ask for a resync when it differs.
 @override@JsonKey() final  int doneCount;
 @override@JsonKey() final  String doneDigest;
+// SOD running on the leader: a follower dims its screen the same way.
+// New field; a follower without it ignores it.
+@override@JsonKey() final  bool sodInProgress;
+// The leader's device list (Device Management), ids in order; a
+// follower shows the same list. New field: null from a leader without
+// it, and then the follower keeps the list it has.
+ final  List<String>? _knownDevices;
+// The leader's device list (Device Management), ids in order; a
+// follower shows the same list. New field: null from a leader without
+// it, and then the follower keeps the list it has.
+@override List<String>? get knownDevices {
+  final value = _knownDevices;
+  if (value == null) return null;
+  if (_knownDevices is EqualUnmodifiableListView) return _knownDevices;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(value);
+}
+
+// The leader's QR reader settings (QrRoutingSettings JSON); a follower
+// shows the same. New field: null from a leader without it.
+ final  Map<String, dynamic>? _qrRouting;
+// The leader's QR reader settings (QrRoutingSettings JSON); a follower
+// shows the same. New field: null from a leader without it.
+@override Map<String, dynamic>? get qrRouting {
+  final value = _qrRouting;
+  if (value == null) return null;
+  if (_qrRouting is EqualUnmodifiableMapView) return _qrRouting;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(value);
+}
+
 
 /// Create a copy of LeaderUpdateMessage
 /// with the given fields replaced by the non-null parameter values.
@@ -287,16 +328,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LeaderUpdateMessage&&(identical(other.updateType, updateType) || other.updateType == updateType)&&(identical(other.boardName, boardName) || other.boardName == boardName)&&(identical(other.eventId, eventId) || other.eventId == eventId)&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other._orders, _orders)&&(identical(other.isCalibrating, isCalibrating) || other.isCalibrating == isCalibrating)&&(identical(other.calibrationHeight, calibrationHeight) || other.calibrationHeight == calibrationHeight)&&(identical(other.isPrinterConnected, isPrinterConnected) || other.isPrinterConnected == isPrinterConnected)&&(identical(other.isLabelAttached, isLabelAttached) || other.isLabelAttached == isLabelAttached)&&(identical(other.isConnected, isConnected) || other.isConnected == isConnected)&&(identical(other.isCayeConnected, isCayeConnected) || other.isCayeConnected == isCayeConnected)&&(identical(other.doneCount, doneCount) || other.doneCount == doneCount)&&(identical(other.doneDigest, doneDigest) || other.doneDigest == doneDigest));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LeaderUpdateMessage&&(identical(other.updateType, updateType) || other.updateType == updateType)&&(identical(other.boardName, boardName) || other.boardName == boardName)&&(identical(other.eventId, eventId) || other.eventId == eventId)&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other._orders, _orders)&&(identical(other.isCalibrating, isCalibrating) || other.isCalibrating == isCalibrating)&&(identical(other.calibrationHeight, calibrationHeight) || other.calibrationHeight == calibrationHeight)&&(identical(other.isPrinterConnected, isPrinterConnected) || other.isPrinterConnected == isPrinterConnected)&&(identical(other.isLabelAttached, isLabelAttached) || other.isLabelAttached == isLabelAttached)&&(identical(other.isConnected, isConnected) || other.isConnected == isConnected)&&(identical(other.isCayeConnected, isCayeConnected) || other.isCayeConnected == isCayeConnected)&&(identical(other.doneCount, doneCount) || other.doneCount == doneCount)&&(identical(other.doneDigest, doneDigest) || other.doneDigest == doneDigest)&&(identical(other.sodInProgress, sodInProgress) || other.sodInProgress == sodInProgress)&&const DeepCollectionEquality().equals(other._knownDevices, _knownDevices)&&const DeepCollectionEquality().equals(other._qrRouting, _qrRouting));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,updateType,boardName,eventId,version,const DeepCollectionEquality().hash(_orders),isCalibrating,calibrationHeight,isPrinterConnected,isLabelAttached,isConnected,isCayeConnected,doneCount,doneDigest);
+int get hashCode => Object.hash(runtimeType,updateType,boardName,eventId,version,const DeepCollectionEquality().hash(_orders),isCalibrating,calibrationHeight,isPrinterConnected,isLabelAttached,isConnected,isCayeConnected,doneCount,doneDigest,sodInProgress,const DeepCollectionEquality().hash(_knownDevices),const DeepCollectionEquality().hash(_qrRouting));
 
 @override
 String toString() {
-  return 'LeaderUpdateMessage(updateType: $updateType, boardName: $boardName, eventId: $eventId, version: $version, orders: $orders, isCalibrating: $isCalibrating, calibrationHeight: $calibrationHeight, isPrinterConnected: $isPrinterConnected, isLabelAttached: $isLabelAttached, isConnected: $isConnected, isCayeConnected: $isCayeConnected, doneCount: $doneCount, doneDigest: $doneDigest)';
+  return 'LeaderUpdateMessage(updateType: $updateType, boardName: $boardName, eventId: $eventId, version: $version, orders: $orders, isCalibrating: $isCalibrating, calibrationHeight: $calibrationHeight, isPrinterConnected: $isPrinterConnected, isLabelAttached: $isLabelAttached, isConnected: $isConnected, isCayeConnected: $isCayeConnected, doneCount: $doneCount, doneDigest: $doneDigest, sodInProgress: $sodInProgress, knownDevices: $knownDevices, qrRouting: $qrRouting)';
 }
 
 
@@ -307,7 +348,7 @@ abstract mixin class _$LeaderUpdateMessageCopyWith<$Res> implements $LeaderUpdat
   factory _$LeaderUpdateMessageCopyWith(_LeaderUpdateMessage value, $Res Function(_LeaderUpdateMessage) _then) = __$LeaderUpdateMessageCopyWithImpl;
 @override @useResult
 $Res call({
- String updateType, String boardName, String eventId, int version, List<Order> orders, bool isCalibrating, int calibrationHeight, bool isPrinterConnected, bool isLabelAttached, bool isConnected, bool isCayeConnected, int doneCount, String doneDigest
+ String updateType, String boardName, String eventId, int version, List<Order> orders, bool isCalibrating, int calibrationHeight, bool isPrinterConnected, bool isLabelAttached, bool isConnected, bool isCayeConnected, int doneCount, String doneDigest, bool sodInProgress, List<String>? knownDevices, Map<String, dynamic>? qrRouting
 });
 
 
@@ -324,7 +365,7 @@ class __$LeaderUpdateMessageCopyWithImpl<$Res>
 
 /// Create a copy of LeaderUpdateMessage
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? updateType = null,Object? boardName = null,Object? eventId = null,Object? version = null,Object? orders = null,Object? isCalibrating = null,Object? calibrationHeight = null,Object? isPrinterConnected = null,Object? isLabelAttached = null,Object? isConnected = null,Object? isCayeConnected = null,Object? doneCount = null,Object? doneDigest = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? updateType = null,Object? boardName = null,Object? eventId = null,Object? version = null,Object? orders = null,Object? isCalibrating = null,Object? calibrationHeight = null,Object? isPrinterConnected = null,Object? isLabelAttached = null,Object? isConnected = null,Object? isCayeConnected = null,Object? doneCount = null,Object? doneDigest = null,Object? sodInProgress = null,Object? knownDevices = freezed,Object? qrRouting = freezed,}) {
   return _then(_LeaderUpdateMessage(
 updateType: null == updateType ? _self.updateType : updateType // ignore: cast_nullable_to_non_nullable
 as String,boardName: null == boardName ? _self.boardName : boardName // ignore: cast_nullable_to_non_nullable
@@ -339,7 +380,10 @@ as bool,isConnected: null == isConnected ? _self.isConnected : isConnected // ig
 as bool,isCayeConnected: null == isCayeConnected ? _self.isCayeConnected : isCayeConnected // ignore: cast_nullable_to_non_nullable
 as bool,doneCount: null == doneCount ? _self.doneCount : doneCount // ignore: cast_nullable_to_non_nullable
 as int,doneDigest: null == doneDigest ? _self.doneDigest : doneDigest // ignore: cast_nullable_to_non_nullable
-as String,
+as String,sodInProgress: null == sodInProgress ? _self.sodInProgress : sodInProgress // ignore: cast_nullable_to_non_nullable
+as bool,knownDevices: freezed == knownDevices ? _self._knownDevices : knownDevices // ignore: cast_nullable_to_non_nullable
+as List<String>?,qrRouting: freezed == qrRouting ? _self._qrRouting : qrRouting // ignore: cast_nullable_to_non_nullable
+as Map<String, dynamic>?,
   ));
 }
 

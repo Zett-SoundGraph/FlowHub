@@ -39,6 +39,11 @@ _SubItem _$SubItemFromJson(Map<String, dynamic> json) => _SubItem(
   ledColorHex: json['ledColorHex'] as String?,
   manual: json['manual'] as bool? ?? false,
   itemType: json['itemType'] as String?,
+  orderType: $enumDecodeNullable(
+    _$OrderTypeEnumMap,
+    json['orderType'],
+    unknownValue: JsonKey.nullForUndefinedEnumValue,
+  ),
   amount: (json['amount'] as num?)?.toInt(),
   brewStartedAt: json['brewStartedAt'] == null
       ? null
@@ -48,6 +53,28 @@ _SubItem _$SubItemFromJson(Map<String, dynamic> json) => _SubItem(
       ? null
       : DateTime.parse(json['brewCompletedAt'] as String),
   brewCompletedBy: json['brewCompletedBy'] as String?,
+  dumpedAt: json['dumpedAt'] == null
+      ? null
+      : DateTime.parse(json['dumpedAt'] as String),
+  dumpedBy: json['dumpedBy'] as String?,
+  dumpReason: json['dumpReason'] as String?,
+  dumpNote: json['dumpNote'] as String?,
+  dumpStaff: json['dumpStaff'] as String?,
+  dumpStage: json['dumpStage'] as String?,
+  recalls:
+      (json['recalls'] as List<dynamic>?)
+          ?.map((e) => RecallRecord.fromJson(e as Map<String, dynamic>))
+          .toList() ??
+      const [],
+  cancelledRecalls:
+      (json['cancelledRecalls'] as List<dynamic>?)
+          ?.map((e) => RecallRecord.fromJson(e as Map<String, dynamic>))
+          .toList() ??
+      const [],
+  recallScanCount: (json['recallScanCount'] as num?)?.toInt() ?? 0,
+  recallScanAt: json['recallScanAt'] == null
+      ? null
+      : DateTime.parse(json['recallScanAt'] as String),
 );
 
 Map<String, dynamic> _$SubItemToJson(_SubItem instance) => <String, dynamic>{
@@ -71,11 +98,22 @@ Map<String, dynamic> _$SubItemToJson(_SubItem instance) => <String, dynamic>{
   'ledColorHex': instance.ledColorHex,
   'manual': instance.manual,
   'itemType': instance.itemType,
+  'orderType': _$OrderTypeEnumMap[instance.orderType],
   'amount': instance.amount,
   'brewStartedAt': instance.brewStartedAt?.toIso8601String(),
   'brewStartedBy': instance.brewStartedBy,
   'brewCompletedAt': instance.brewCompletedAt?.toIso8601String(),
   'brewCompletedBy': instance.brewCompletedBy,
+  'dumpedAt': instance.dumpedAt?.toIso8601String(),
+  'dumpedBy': instance.dumpedBy,
+  'dumpReason': instance.dumpReason,
+  'dumpNote': instance.dumpNote,
+  'dumpStaff': instance.dumpStaff,
+  'dumpStage': instance.dumpStage,
+  'recalls': instance.recalls,
+  'cancelledRecalls': instance.cancelledRecalls,
+  'recallScanCount': instance.recallScanCount,
+  'recallScanAt': instance.recallScanAt?.toIso8601String(),
 };
 
 const _$OrderStatusEnumMap = {
@@ -92,4 +130,10 @@ const _$ProductionStageEnumMap = {
   ProductionStage.cayeComplete: 'cayeComplete',
   ProductionStage.cayeCanceled: 'cayeCanceled',
   ProductionStage.cayeFailed: 'cayeFailed',
+};
+
+const _$OrderTypeEnumMap = {
+  OrderType.takeout: 'takeout',
+  OrderType.dineIn: 'dineIn',
+  OrderType.mixed: 'mixed',
 };

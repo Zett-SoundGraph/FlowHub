@@ -15,6 +15,10 @@ class FlowHubNavigationDrawer extends StatelessWidget {
   final VoidCallback onPickupTableTheme;
   // Board Content (board images and Promotion Board campaigns).
   final VoidCallback onBoardContent;
+  // Staff Management (staff picked in the DUMP popup).
+  final VoidCallback onStaffManagement;
+  // Label Queue (label printer queue); null hides the row (followers).
+  final VoidCallback? onLabelQueue;
   // Flow Installation (Update Manager); null hides the row (followers).
   final VoidCallback? onUpdateManager;
   // Device Setting (leader / follower role).
@@ -34,6 +38,8 @@ class FlowHubNavigationDrawer extends StatelessWidget {
     required this.onNudofControl,
     required this.onPickupTableTheme,
     required this.onBoardContent,
+    required this.onStaffManagement,
+    this.onLabelQueue,
     this.onUpdateManager,
     required this.onDeviceSetting,
     required this.onCalibration,
@@ -110,38 +116,127 @@ class FlowHubNavigationDrawer extends StatelessWidget {
                 onTap: onDeviceManagement,
               ),
             ),
+            // Positioned(
+            //   left: 0,
+            //   top: 242 * scale,
+            //   child: _DrawerRow(
+            //     scale: scale,
+            //     iconAsset: 'assets/images/Caye.png',
+            //     iconWidth: 32,
+            //     iconHeight: 40,
+            //     label: 'Caye Machine Control',
+            //     onTap: onMachineControl,
+            //   ),
+            // ),
+            // Positioned(
+            //   left: 0,
+            //   top: 372 * scale,
+            //   child: _DrawerRow(
+            //     scale: scale,
+            //     iconAsset: 'assets/images/dispenser.png',
+            //     iconWidth: 36,
+            //     iconHeight: 36,
+            //     label: 'Nudof Machine Control',
+            //     onTap: onNudofControl,
+            //   ),
+            // ),
+            // // The original Pickup Table Theme picker/screen/cubit was
+            // // deleted outright (it was never actually used); what used to
+            // // be "Theme 2" was renamed to take over as the only Pickup
+            // // Table Theme feature, since that's the one actually used for
+            // // exhibition test orders.
+            // Positioned(
+            //   left: 0,
+            //   top: 502 * scale,
+            //   child: _DrawerRow(
+            //     scale: scale,
+            //     iconAsset: 'assets/images/pickuptable.png',
+            //     iconWidth: 36,
+            //     iconHeight: 32,
+            //     label: 'Pickup Table Theme',
+            //     onTap: onPickupTableTheme,
+            //   ),
+            // ),
+            // if (onUpdateManager != null)
+            //   Positioned(
+            //     left: 0,
+            //     top: 632 * scale,
+            //     child: _DrawerRow(
+            //       scale: scale,
+            //       iconAsset: 'assets/images/sync.png',
+            //       iconWidth: 36,
+            //       iconHeight: 36,
+            //       label: 'Update Manager',
+            //       onTap: onUpdateManager!,
+            //     ),
+            //   ),
+            // // Last row; moves up into Update Manager's slot when that is
+            // // hidden (followers).
+            // Positioned(
+            //   left: 0,
+            //   top: (onUpdateManager != null ? 762 : 632) * scale,
+            //   child: _DrawerRow(
+            //     scale: scale,
+            //     iconAsset: 'assets/images/flowhub.png',
+            //     iconWidth: 37,
+            //     iconHeight: 30,
+            //     label: 'Device Setting',
+            //     onTap: onDeviceSetting,
+            //   ),
+            // ),
+            // // After Device Setting, one row further down.
+            // Positioned(
+            //   left: 0,
+            //   top: (onUpdateManager != null ? 892 : 762) * scale,
+            //   child: _DrawerRow(
+            //     scale: scale,
+            //     iconAsset: 'assets/images/monitor.png',
+            //     iconWidth: 36,
+            //     iconHeight: 36,
+            //     label: 'Board Content',
+            //     onTap: onBoardContent,
+            //   ),
+            // ),
+            // // After Board Content, one row further down.
+            // Positioned(
+            //   left: 0,
+            //   top: (onUpdateManager != null ? 1022 : 892) * scale,
+            //   child: _DrawerRow(
+            //     scale: scale,
+            //     iconAsset: 'assets/images/flowhub.png',
+            //     iconWidth: 37,
+            //     iconHeight: 30,
+            //     label: 'Staff Management',
+            //     onTap: onStaffManagement,
+            //   ),
+            // ),
+            // // After Staff Management (leader only, like Update Manager).
+            // if (onLabelQueue != null)
+            //   Positioned(
+            //     left: 0,
+            //     top: (onUpdateManager != null ? 1152 : 1022) * scale,
+            //     child: _DrawerRow(
+            //       scale: scale,
+            //       iconAsset: 'assets/images/print.png',
+            //       iconWidth: 40,
+            //       iconHeight: 36,
+            //       label: 'Label Queue',
+            //       onTap: onLabelQueue!,
+            //     ),
+            //   ),
+            // Positioned(
+            //   left: 48 * scale,
+            //   bottom: 76 * scale + (98 * scale + 24 * scale) * 2,
+            //   child: _RecipeSyncButton(
+            //     scale: scale,
+            //     onTap: onRecipeSync,
+            //   ),
+            // ),
+            // Caye / Nudof Machine Control, Board Content and Recipe Sync are
+            // taken off the menu; the rows below move up into their slots.
             Positioned(
               left: 0,
               top: 242 * scale,
-              child: _DrawerRow(
-                scale: scale,
-                iconAsset: 'assets/images/Caye.png',
-                iconWidth: 32,
-                iconHeight: 40,
-                label: 'Caye Machine Control',
-                onTap: onMachineControl,
-              ),
-            ),
-            Positioned(
-              left: 0,
-              top: 372 * scale,
-              child: _DrawerRow(
-                scale: scale,
-                iconAsset: 'assets/images/dispenser.png',
-                iconWidth: 36,
-                iconHeight: 36,
-                label: 'Nudof Machine Control',
-                onTap: onNudofControl,
-              ),
-            ),
-            // The original Pickup Table Theme picker/screen/cubit was
-            // deleted outright (it was never actually used); what used to
-            // be "Theme 2" was renamed to take over as the only Pickup
-            // Table Theme feature, since that's the one actually used for
-            // exhibition test orders.
-            Positioned(
-              left: 0,
-              top: 502 * scale,
               child: _DrawerRow(
                 scale: scale,
                 iconAsset: 'assets/images/pickuptable.png',
@@ -154,7 +249,7 @@ class FlowHubNavigationDrawer extends StatelessWidget {
             if (onUpdateManager != null)
               Positioned(
                 left: 0,
-                top: 632 * scale,
+                top: 372 * scale,
                 child: _DrawerRow(
                   scale: scale,
                   iconAsset: 'assets/images/sync.png',
@@ -164,11 +259,9 @@ class FlowHubNavigationDrawer extends StatelessWidget {
                   onTap: onUpdateManager!,
                 ),
               ),
-            // Last row; moves up into Update Manager's slot when that is
-            // hidden (followers).
             Positioned(
               left: 0,
-              top: (onUpdateManager != null ? 762 : 632) * scale,
+              top: (onUpdateManager != null ? 502 : 372) * scale,
               child: _DrawerRow(
                 scale: scale,
                 iconAsset: 'assets/images/flowhub.png',
@@ -178,27 +271,31 @@ class FlowHubNavigationDrawer extends StatelessWidget {
                 onTap: onDeviceSetting,
               ),
             ),
-            // After Device Setting, one row further down.
             Positioned(
               left: 0,
-              top: (onUpdateManager != null ? 892 : 762) * scale,
+              top: (onUpdateManager != null ? 632 : 502) * scale,
               child: _DrawerRow(
                 scale: scale,
-                iconAsset: 'assets/images/monitor.png',
-                iconWidth: 36,
-                iconHeight: 36,
-                label: 'Board Content',
-                onTap: onBoardContent,
+                iconAsset: 'assets/images/flowhub.png',
+                iconWidth: 37,
+                iconHeight: 30,
+                label: 'Staff Management',
+                onTap: onStaffManagement,
               ),
             ),
-            Positioned(
-              left: 48 * scale,
-              bottom: 76 * scale + (98 * scale + 24 * scale) * 2,
-              child: _RecipeSyncButton(
-                scale: scale,
-                onTap: onRecipeSync,
+            if (onLabelQueue != null)
+              Positioned(
+                left: 0,
+                top: (onUpdateManager != null ? 762 : 632) * scale,
+                child: _DrawerRow(
+                  scale: scale,
+                  iconAsset: 'assets/images/print.png',
+                  iconWidth: 40,
+                  iconHeight: 36,
+                  label: 'Label Queue',
+                  onTap: onLabelQueue!,
+                ),
               ),
-            ),
             Positioned(
               left: 48 * scale,
               bottom: 76 * scale + 98 * scale + 24 * scale,
@@ -295,6 +392,8 @@ class _DrawerRow extends StatelessWidget {
 /// sheet re-fetch) is in flight — for applying a just-edited sheet
 /// (timing/pkey/ingredients/etc.) without waiting for the periodic
 /// 2-minute Version Info check to notice on its own.
+// Off the menu for now (see the drawer rows above).
+// ignore: unused_element
 class _RecipeSyncButton extends StatefulWidget {
   final double scale;
   final Future<void> Function() onTap;

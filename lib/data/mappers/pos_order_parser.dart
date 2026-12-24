@@ -111,7 +111,12 @@ class PosOrderParser {
         fail(PosOrderAckError.missingField);
         return null;
       }
-      final SubItem? item = _item(raw, fail);
+      // final SubItem? item = _item(raw, fail);
+      final SubItem? item = _item(raw, fail)?.copyWith(
+        // The cup's own value, else the order's when it has one.
+        orderType: OrderTypeMapper.cupFromRaw(raw[OrderTypeMapper.field]) ??
+            OrderTypeMapper.cupFromRaw(json[OrderTypeMapper.field]),
+      );
       if (item == null) {
         return null;
       }

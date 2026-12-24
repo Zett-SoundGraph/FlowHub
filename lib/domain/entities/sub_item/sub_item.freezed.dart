@@ -43,11 +43,31 @@ mixin _$SubItem {
 // has no recipe.
  bool get manual;// POS item type (COFFEE, TEA, FOOD) and this cup's amount, kept for
 // order sync; null for kiosk items.
- String? get itemType; int? get amount;// Order sync times, each set once: brewing started when this cup's
+ String? get itemType;// Takeout or dine-in for this cup (POS / kiosk `items[].orderType`, or
+// the order's own when it has one value); null when unknown. Shown as
+// T / D next to the menu name, a hint for preparing the cup only.
+// ignore: invalid_annotation_target
+@JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) OrderType? get orderType; int? get amount;// Order sync times, each set once: brewing started when this cup's
 // label was detached (or it was moved into BREW by hand); brewing
 // completed at the complete-station scan (or a manual CALL). *By is
 // the device that did it (e.g. `flow-qr-reader-call`, or this Hub).
- DateTime? get brewStartedAt; String? get brewStartedBy; DateTime? get brewCompletedAt; String? get brewCompletedBy;
+ DateTime? get brewStartedAt; String? get brewStartedBy; DateTime? get brewCompletedAt; String? get brewCompletedBy;// DUMP (a picked-up cup that was thrown away): set when staff mark the
+// cup DUMP on its DONE label (also in an order marked DUMP as a whole,
+// Order.dumpDueAt). The cup stays DONE (pickedUp); only these fields
+// mark it. dumpedBy is the Hub that marked it.
+ DateTime? get dumpedAt; String? get dumpedBy;// The reason staff picked in the DUMP popup (DumpReason.code), the
+// free text for OTHER, and the staff member (name) who recorded it.
+ String? get dumpReason; String? get dumpNote; String? get dumpStaff;// The cup's stage (NEW / BREW / CALL) when its order was DUMPed at EOD:
+// a cup still NEW wasted no drink. Null for any other DUMP.
+ String? get dumpStage;// RECALL (remake): one record per round, oldest first (see
+// RecallRecord). The cup's own brew times above stay the first making.
+ List<RecallRecord> get recalls;// RECALL rounds staff cancelled (recalled by mistake), oldest first:
+// kept for audit with their cancelledAt, never counted as a RECALL.
+ List<RecallRecord> get cancelledRecalls;// RECALL by QR: complete scans of this cup's label while it is CALL or
+// DONE, counted within FlowHubCubit's RECALL scan window. FlowHub shows
+// the progress (RECALL 1/3); reset when the window passes. Not sent to
+// the cloud.
+ int get recallScanCount; DateTime? get recallScanAt;
 /// Create a copy of SubItem
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -60,16 +80,16 @@ $SubItemCopyWith<SubItem> get copyWith => _$SubItemCopyWithImpl<SubItem>(this as
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SubItem&&(identical(other.menuName, menuName) || other.menuName == menuName)&&(identical(other.status, status) || other.status == status)&&(identical(other.progress, progress) || other.progress == progress)&&const DeepCollectionEquality().equals(other.logs, logs)&&(identical(other.isExtracting, isExtracting) || other.isExtracting == isExtracting)&&(identical(other.isError, isError) || other.isError == isError)&&(identical(other.errorCode, errorCode) || other.errorCode == errorCode)&&(identical(other.currentStage, currentStage) || other.currentStage == currentStage)&&(identical(other.skuNo, skuNo) || other.skuNo == skuNo)&&(identical(other.temp, temp) || other.temp == temp)&&(identical(other.size, size) || other.size == size)&&const DeepCollectionEquality().equals(other.selectedOptions, selectedOptions)&&(identical(other.phaseStartedAt, phaseStartedAt) || other.phaseStartedAt == phaseStartedAt)&&(identical(other.phaseStartProgress, phaseStartProgress) || other.phaseStartProgress == phaseStartProgress)&&(identical(other.phaseTargetProgress, phaseTargetProgress) || other.phaseTargetProgress == phaseTargetProgress)&&(identical(other.phaseDurationSeconds, phaseDurationSeconds) || other.phaseDurationSeconds == phaseDurationSeconds)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.ledColorHex, ledColorHex) || other.ledColorHex == ledColorHex)&&(identical(other.manual, manual) || other.manual == manual)&&(identical(other.itemType, itemType) || other.itemType == itemType)&&(identical(other.amount, amount) || other.amount == amount)&&(identical(other.brewStartedAt, brewStartedAt) || other.brewStartedAt == brewStartedAt)&&(identical(other.brewStartedBy, brewStartedBy) || other.brewStartedBy == brewStartedBy)&&(identical(other.brewCompletedAt, brewCompletedAt) || other.brewCompletedAt == brewCompletedAt)&&(identical(other.brewCompletedBy, brewCompletedBy) || other.brewCompletedBy == brewCompletedBy));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SubItem&&(identical(other.menuName, menuName) || other.menuName == menuName)&&(identical(other.status, status) || other.status == status)&&(identical(other.progress, progress) || other.progress == progress)&&const DeepCollectionEquality().equals(other.logs, logs)&&(identical(other.isExtracting, isExtracting) || other.isExtracting == isExtracting)&&(identical(other.isError, isError) || other.isError == isError)&&(identical(other.errorCode, errorCode) || other.errorCode == errorCode)&&(identical(other.currentStage, currentStage) || other.currentStage == currentStage)&&(identical(other.skuNo, skuNo) || other.skuNo == skuNo)&&(identical(other.temp, temp) || other.temp == temp)&&(identical(other.size, size) || other.size == size)&&const DeepCollectionEquality().equals(other.selectedOptions, selectedOptions)&&(identical(other.phaseStartedAt, phaseStartedAt) || other.phaseStartedAt == phaseStartedAt)&&(identical(other.phaseStartProgress, phaseStartProgress) || other.phaseStartProgress == phaseStartProgress)&&(identical(other.phaseTargetProgress, phaseTargetProgress) || other.phaseTargetProgress == phaseTargetProgress)&&(identical(other.phaseDurationSeconds, phaseDurationSeconds) || other.phaseDurationSeconds == phaseDurationSeconds)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.ledColorHex, ledColorHex) || other.ledColorHex == ledColorHex)&&(identical(other.manual, manual) || other.manual == manual)&&(identical(other.itemType, itemType) || other.itemType == itemType)&&(identical(other.orderType, orderType) || other.orderType == orderType)&&(identical(other.amount, amount) || other.amount == amount)&&(identical(other.brewStartedAt, brewStartedAt) || other.brewStartedAt == brewStartedAt)&&(identical(other.brewStartedBy, brewStartedBy) || other.brewStartedBy == brewStartedBy)&&(identical(other.brewCompletedAt, brewCompletedAt) || other.brewCompletedAt == brewCompletedAt)&&(identical(other.brewCompletedBy, brewCompletedBy) || other.brewCompletedBy == brewCompletedBy)&&(identical(other.dumpedAt, dumpedAt) || other.dumpedAt == dumpedAt)&&(identical(other.dumpedBy, dumpedBy) || other.dumpedBy == dumpedBy)&&(identical(other.dumpReason, dumpReason) || other.dumpReason == dumpReason)&&(identical(other.dumpNote, dumpNote) || other.dumpNote == dumpNote)&&(identical(other.dumpStaff, dumpStaff) || other.dumpStaff == dumpStaff)&&(identical(other.dumpStage, dumpStage) || other.dumpStage == dumpStage)&&const DeepCollectionEquality().equals(other.recalls, recalls)&&const DeepCollectionEquality().equals(other.cancelledRecalls, cancelledRecalls)&&(identical(other.recallScanCount, recallScanCount) || other.recallScanCount == recallScanCount)&&(identical(other.recallScanAt, recallScanAt) || other.recallScanAt == recallScanAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hashAll([runtimeType,menuName,status,progress,const DeepCollectionEquality().hash(logs),isExtracting,isError,errorCode,currentStage,skuNo,temp,size,const DeepCollectionEquality().hash(selectedOptions),phaseStartedAt,phaseStartProgress,phaseTargetProgress,phaseDurationSeconds,stage,ledColorHex,manual,itemType,amount,brewStartedAt,brewStartedBy,brewCompletedAt,brewCompletedBy]);
+int get hashCode => Object.hashAll([runtimeType,menuName,status,progress,const DeepCollectionEquality().hash(logs),isExtracting,isError,errorCode,currentStage,skuNo,temp,size,const DeepCollectionEquality().hash(selectedOptions),phaseStartedAt,phaseStartProgress,phaseTargetProgress,phaseDurationSeconds,stage,ledColorHex,manual,itemType,orderType,amount,brewStartedAt,brewStartedBy,brewCompletedAt,brewCompletedBy,dumpedAt,dumpedBy,dumpReason,dumpNote,dumpStaff,dumpStage,const DeepCollectionEquality().hash(recalls),const DeepCollectionEquality().hash(cancelledRecalls),recallScanCount,recallScanAt]);
 
 @override
 String toString() {
-  return 'SubItem(menuName: $menuName, status: $status, progress: $progress, logs: $logs, isExtracting: $isExtracting, isError: $isError, errorCode: $errorCode, currentStage: $currentStage, skuNo: $skuNo, temp: $temp, size: $size, selectedOptions: $selectedOptions, phaseStartedAt: $phaseStartedAt, phaseStartProgress: $phaseStartProgress, phaseTargetProgress: $phaseTargetProgress, phaseDurationSeconds: $phaseDurationSeconds, stage: $stage, ledColorHex: $ledColorHex, manual: $manual, itemType: $itemType, amount: $amount, brewStartedAt: $brewStartedAt, brewStartedBy: $brewStartedBy, brewCompletedAt: $brewCompletedAt, brewCompletedBy: $brewCompletedBy)';
+  return 'SubItem(menuName: $menuName, status: $status, progress: $progress, logs: $logs, isExtracting: $isExtracting, isError: $isError, errorCode: $errorCode, currentStage: $currentStage, skuNo: $skuNo, temp: $temp, size: $size, selectedOptions: $selectedOptions, phaseStartedAt: $phaseStartedAt, phaseStartProgress: $phaseStartProgress, phaseTargetProgress: $phaseTargetProgress, phaseDurationSeconds: $phaseDurationSeconds, stage: $stage, ledColorHex: $ledColorHex, manual: $manual, itemType: $itemType, orderType: $orderType, amount: $amount, brewStartedAt: $brewStartedAt, brewStartedBy: $brewStartedBy, brewCompletedAt: $brewCompletedAt, brewCompletedBy: $brewCompletedBy, dumpedAt: $dumpedAt, dumpedBy: $dumpedBy, dumpReason: $dumpReason, dumpNote: $dumpNote, dumpStaff: $dumpStaff, dumpStage: $dumpStage, recalls: $recalls, cancelledRecalls: $cancelledRecalls, recallScanCount: $recallScanCount, recallScanAt: $recallScanAt)';
 }
 
 
@@ -80,7 +100,7 @@ abstract mixin class $SubItemCopyWith<$Res>  {
   factory $SubItemCopyWith(SubItem value, $Res Function(SubItem) _then) = _$SubItemCopyWithImpl;
 @useResult
 $Res call({
- String menuName, OrderStatus status, double progress, List<String> logs, bool isExtracting, bool isError, String? errorCode, String currentStage, String skuNo, String temp, String size, List<SelectedOption> selectedOptions, DateTime? phaseStartedAt, double phaseStartProgress, double phaseTargetProgress, int phaseDurationSeconds, ProductionStage stage, String? ledColorHex, bool manual, String? itemType, int? amount, DateTime? brewStartedAt, String? brewStartedBy, DateTime? brewCompletedAt, String? brewCompletedBy
+ String menuName, OrderStatus status, double progress, List<String> logs, bool isExtracting, bool isError, String? errorCode, String currentStage, String skuNo, String temp, String size, List<SelectedOption> selectedOptions, DateTime? phaseStartedAt, double phaseStartProgress, double phaseTargetProgress, int phaseDurationSeconds, ProductionStage stage, String? ledColorHex, bool manual, String? itemType,@JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) OrderType? orderType, int? amount, DateTime? brewStartedAt, String? brewStartedBy, DateTime? brewCompletedAt, String? brewCompletedBy, DateTime? dumpedAt, String? dumpedBy, String? dumpReason, String? dumpNote, String? dumpStaff, String? dumpStage, List<RecallRecord> recalls, List<RecallRecord> cancelledRecalls, int recallScanCount, DateTime? recallScanAt
 });
 
 
@@ -97,7 +117,7 @@ class _$SubItemCopyWithImpl<$Res>
 
 /// Create a copy of SubItem
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? menuName = null,Object? status = null,Object? progress = null,Object? logs = null,Object? isExtracting = null,Object? isError = null,Object? errorCode = freezed,Object? currentStage = null,Object? skuNo = null,Object? temp = null,Object? size = null,Object? selectedOptions = null,Object? phaseStartedAt = freezed,Object? phaseStartProgress = null,Object? phaseTargetProgress = null,Object? phaseDurationSeconds = null,Object? stage = null,Object? ledColorHex = freezed,Object? manual = null,Object? itemType = freezed,Object? amount = freezed,Object? brewStartedAt = freezed,Object? brewStartedBy = freezed,Object? brewCompletedAt = freezed,Object? brewCompletedBy = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? menuName = null,Object? status = null,Object? progress = null,Object? logs = null,Object? isExtracting = null,Object? isError = null,Object? errorCode = freezed,Object? currentStage = null,Object? skuNo = null,Object? temp = null,Object? size = null,Object? selectedOptions = null,Object? phaseStartedAt = freezed,Object? phaseStartProgress = null,Object? phaseTargetProgress = null,Object? phaseDurationSeconds = null,Object? stage = null,Object? ledColorHex = freezed,Object? manual = null,Object? itemType = freezed,Object? orderType = freezed,Object? amount = freezed,Object? brewStartedAt = freezed,Object? brewStartedBy = freezed,Object? brewCompletedAt = freezed,Object? brewCompletedBy = freezed,Object? dumpedAt = freezed,Object? dumpedBy = freezed,Object? dumpReason = freezed,Object? dumpNote = freezed,Object? dumpStaff = freezed,Object? dumpStage = freezed,Object? recalls = null,Object? cancelledRecalls = null,Object? recallScanCount = null,Object? recallScanAt = freezed,}) {
   return _then(_self.copyWith(
 menuName: null == menuName ? _self.menuName : menuName // ignore: cast_nullable_to_non_nullable
 as String,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
@@ -119,12 +139,23 @@ as int,stage: null == stage ? _self.stage : stage // ignore: cast_nullable_to_no
 as ProductionStage,ledColorHex: freezed == ledColorHex ? _self.ledColorHex : ledColorHex // ignore: cast_nullable_to_non_nullable
 as String?,manual: null == manual ? _self.manual : manual // ignore: cast_nullable_to_non_nullable
 as bool,itemType: freezed == itemType ? _self.itemType : itemType // ignore: cast_nullable_to_non_nullable
-as String?,amount: freezed == amount ? _self.amount : amount // ignore: cast_nullable_to_non_nullable
+as String?,orderType: freezed == orderType ? _self.orderType : orderType // ignore: cast_nullable_to_non_nullable
+as OrderType?,amount: freezed == amount ? _self.amount : amount // ignore: cast_nullable_to_non_nullable
 as int?,brewStartedAt: freezed == brewStartedAt ? _self.brewStartedAt : brewStartedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,brewStartedBy: freezed == brewStartedBy ? _self.brewStartedBy : brewStartedBy // ignore: cast_nullable_to_non_nullable
 as String?,brewCompletedAt: freezed == brewCompletedAt ? _self.brewCompletedAt : brewCompletedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,brewCompletedBy: freezed == brewCompletedBy ? _self.brewCompletedBy : brewCompletedBy // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,dumpedAt: freezed == dumpedAt ? _self.dumpedAt : dumpedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,dumpedBy: freezed == dumpedBy ? _self.dumpedBy : dumpedBy // ignore: cast_nullable_to_non_nullable
+as String?,dumpReason: freezed == dumpReason ? _self.dumpReason : dumpReason // ignore: cast_nullable_to_non_nullable
+as String?,dumpNote: freezed == dumpNote ? _self.dumpNote : dumpNote // ignore: cast_nullable_to_non_nullable
+as String?,dumpStaff: freezed == dumpStaff ? _self.dumpStaff : dumpStaff // ignore: cast_nullable_to_non_nullable
+as String?,dumpStage: freezed == dumpStage ? _self.dumpStage : dumpStage // ignore: cast_nullable_to_non_nullable
+as String?,recalls: null == recalls ? _self.recalls : recalls // ignore: cast_nullable_to_non_nullable
+as List<RecallRecord>,cancelledRecalls: null == cancelledRecalls ? _self.cancelledRecalls : cancelledRecalls // ignore: cast_nullable_to_non_nullable
+as List<RecallRecord>,recallScanCount: null == recallScanCount ? _self.recallScanCount : recallScanCount // ignore: cast_nullable_to_non_nullable
+as int,recallScanAt: freezed == recallScanAt ? _self.recallScanAt : recallScanAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -209,10 +240,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String menuName,  OrderStatus status,  double progress,  List<String> logs,  bool isExtracting,  bool isError,  String? errorCode,  String currentStage,  String skuNo,  String temp,  String size,  List<SelectedOption> selectedOptions,  DateTime? phaseStartedAt,  double phaseStartProgress,  double phaseTargetProgress,  int phaseDurationSeconds,  ProductionStage stage,  String? ledColorHex,  bool manual,  String? itemType,  int? amount,  DateTime? brewStartedAt,  String? brewStartedBy,  DateTime? brewCompletedAt,  String? brewCompletedBy)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String menuName,  OrderStatus status,  double progress,  List<String> logs,  bool isExtracting,  bool isError,  String? errorCode,  String currentStage,  String skuNo,  String temp,  String size,  List<SelectedOption> selectedOptions,  DateTime? phaseStartedAt,  double phaseStartProgress,  double phaseTargetProgress,  int phaseDurationSeconds,  ProductionStage stage,  String? ledColorHex,  bool manual,  String? itemType, @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue)  OrderType? orderType,  int? amount,  DateTime? brewStartedAt,  String? brewStartedBy,  DateTime? brewCompletedAt,  String? brewCompletedBy,  DateTime? dumpedAt,  String? dumpedBy,  String? dumpReason,  String? dumpNote,  String? dumpStaff,  String? dumpStage,  List<RecallRecord> recalls,  List<RecallRecord> cancelledRecalls,  int recallScanCount,  DateTime? recallScanAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _SubItem() when $default != null:
-return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isExtracting,_that.isError,_that.errorCode,_that.currentStage,_that.skuNo,_that.temp,_that.size,_that.selectedOptions,_that.phaseStartedAt,_that.phaseStartProgress,_that.phaseTargetProgress,_that.phaseDurationSeconds,_that.stage,_that.ledColorHex,_that.manual,_that.itemType,_that.amount,_that.brewStartedAt,_that.brewStartedBy,_that.brewCompletedAt,_that.brewCompletedBy);case _:
+return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isExtracting,_that.isError,_that.errorCode,_that.currentStage,_that.skuNo,_that.temp,_that.size,_that.selectedOptions,_that.phaseStartedAt,_that.phaseStartProgress,_that.phaseTargetProgress,_that.phaseDurationSeconds,_that.stage,_that.ledColorHex,_that.manual,_that.itemType,_that.orderType,_that.amount,_that.brewStartedAt,_that.brewStartedBy,_that.brewCompletedAt,_that.brewCompletedBy,_that.dumpedAt,_that.dumpedBy,_that.dumpReason,_that.dumpNote,_that.dumpStaff,_that.dumpStage,_that.recalls,_that.cancelledRecalls,_that.recallScanCount,_that.recallScanAt);case _:
   return orElse();
 
 }
@@ -230,10 +261,10 @@ return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isEx
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String menuName,  OrderStatus status,  double progress,  List<String> logs,  bool isExtracting,  bool isError,  String? errorCode,  String currentStage,  String skuNo,  String temp,  String size,  List<SelectedOption> selectedOptions,  DateTime? phaseStartedAt,  double phaseStartProgress,  double phaseTargetProgress,  int phaseDurationSeconds,  ProductionStage stage,  String? ledColorHex,  bool manual,  String? itemType,  int? amount,  DateTime? brewStartedAt,  String? brewStartedBy,  DateTime? brewCompletedAt,  String? brewCompletedBy)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String menuName,  OrderStatus status,  double progress,  List<String> logs,  bool isExtracting,  bool isError,  String? errorCode,  String currentStage,  String skuNo,  String temp,  String size,  List<SelectedOption> selectedOptions,  DateTime? phaseStartedAt,  double phaseStartProgress,  double phaseTargetProgress,  int phaseDurationSeconds,  ProductionStage stage,  String? ledColorHex,  bool manual,  String? itemType, @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue)  OrderType? orderType,  int? amount,  DateTime? brewStartedAt,  String? brewStartedBy,  DateTime? brewCompletedAt,  String? brewCompletedBy,  DateTime? dumpedAt,  String? dumpedBy,  String? dumpReason,  String? dumpNote,  String? dumpStaff,  String? dumpStage,  List<RecallRecord> recalls,  List<RecallRecord> cancelledRecalls,  int recallScanCount,  DateTime? recallScanAt)  $default,) {final _that = this;
 switch (_that) {
 case _SubItem():
-return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isExtracting,_that.isError,_that.errorCode,_that.currentStage,_that.skuNo,_that.temp,_that.size,_that.selectedOptions,_that.phaseStartedAt,_that.phaseStartProgress,_that.phaseTargetProgress,_that.phaseDurationSeconds,_that.stage,_that.ledColorHex,_that.manual,_that.itemType,_that.amount,_that.brewStartedAt,_that.brewStartedBy,_that.brewCompletedAt,_that.brewCompletedBy);case _:
+return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isExtracting,_that.isError,_that.errorCode,_that.currentStage,_that.skuNo,_that.temp,_that.size,_that.selectedOptions,_that.phaseStartedAt,_that.phaseStartProgress,_that.phaseTargetProgress,_that.phaseDurationSeconds,_that.stage,_that.ledColorHex,_that.manual,_that.itemType,_that.orderType,_that.amount,_that.brewStartedAt,_that.brewStartedBy,_that.brewCompletedAt,_that.brewCompletedBy,_that.dumpedAt,_that.dumpedBy,_that.dumpReason,_that.dumpNote,_that.dumpStaff,_that.dumpStage,_that.recalls,_that.cancelledRecalls,_that.recallScanCount,_that.recallScanAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -250,10 +281,10 @@ return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isEx
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String menuName,  OrderStatus status,  double progress,  List<String> logs,  bool isExtracting,  bool isError,  String? errorCode,  String currentStage,  String skuNo,  String temp,  String size,  List<SelectedOption> selectedOptions,  DateTime? phaseStartedAt,  double phaseStartProgress,  double phaseTargetProgress,  int phaseDurationSeconds,  ProductionStage stage,  String? ledColorHex,  bool manual,  String? itemType,  int? amount,  DateTime? brewStartedAt,  String? brewStartedBy,  DateTime? brewCompletedAt,  String? brewCompletedBy)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String menuName,  OrderStatus status,  double progress,  List<String> logs,  bool isExtracting,  bool isError,  String? errorCode,  String currentStage,  String skuNo,  String temp,  String size,  List<SelectedOption> selectedOptions,  DateTime? phaseStartedAt,  double phaseStartProgress,  double phaseTargetProgress,  int phaseDurationSeconds,  ProductionStage stage,  String? ledColorHex,  bool manual,  String? itemType, @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue)  OrderType? orderType,  int? amount,  DateTime? brewStartedAt,  String? brewStartedBy,  DateTime? brewCompletedAt,  String? brewCompletedBy,  DateTime? dumpedAt,  String? dumpedBy,  String? dumpReason,  String? dumpNote,  String? dumpStaff,  String? dumpStage,  List<RecallRecord> recalls,  List<RecallRecord> cancelledRecalls,  int recallScanCount,  DateTime? recallScanAt)?  $default,) {final _that = this;
 switch (_that) {
 case _SubItem() when $default != null:
-return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isExtracting,_that.isError,_that.errorCode,_that.currentStage,_that.skuNo,_that.temp,_that.size,_that.selectedOptions,_that.phaseStartedAt,_that.phaseStartProgress,_that.phaseTargetProgress,_that.phaseDurationSeconds,_that.stage,_that.ledColorHex,_that.manual,_that.itemType,_that.amount,_that.brewStartedAt,_that.brewStartedBy,_that.brewCompletedAt,_that.brewCompletedBy);case _:
+return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isExtracting,_that.isError,_that.errorCode,_that.currentStage,_that.skuNo,_that.temp,_that.size,_that.selectedOptions,_that.phaseStartedAt,_that.phaseStartProgress,_that.phaseTargetProgress,_that.phaseDurationSeconds,_that.stage,_that.ledColorHex,_that.manual,_that.itemType,_that.orderType,_that.amount,_that.brewStartedAt,_that.brewStartedBy,_that.brewCompletedAt,_that.brewCompletedBy,_that.dumpedAt,_that.dumpedBy,_that.dumpReason,_that.dumpNote,_that.dumpStaff,_that.dumpStage,_that.recalls,_that.cancelledRecalls,_that.recallScanCount,_that.recallScanAt);case _:
   return null;
 
 }
@@ -265,7 +296,7 @@ return $default(_that.menuName,_that.status,_that.progress,_that.logs,_that.isEx
 @JsonSerializable()
 
 class _SubItem extends SubItem {
-  const _SubItem({this.menuName = '', this.status = OrderStatus.pending, this.progress = 0.0, final  List<String> logs = const [], this.isExtracting = false, this.isError = false, this.errorCode, this.currentStage = 'Pending', this.skuNo = '', this.temp = '', this.size = '', final  List<SelectedOption> selectedOptions = const [], this.phaseStartedAt, this.phaseStartProgress = 0.0, this.phaseTargetProgress = 0.0, this.phaseDurationSeconds = 0, this.stage = ProductionStage.none, this.ledColorHex, this.manual = false, this.itemType, this.amount, this.brewStartedAt, this.brewStartedBy, this.brewCompletedAt, this.brewCompletedBy}): _logs = logs,_selectedOptions = selectedOptions,super._();
+  const _SubItem({this.menuName = '', this.status = OrderStatus.pending, this.progress = 0.0, final  List<String> logs = const [], this.isExtracting = false, this.isError = false, this.errorCode, this.currentStage = 'Pending', this.skuNo = '', this.temp = '', this.size = '', final  List<SelectedOption> selectedOptions = const [], this.phaseStartedAt, this.phaseStartProgress = 0.0, this.phaseTargetProgress = 0.0, this.phaseDurationSeconds = 0, this.stage = ProductionStage.none, this.ledColorHex, this.manual = false, this.itemType, @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) this.orderType, this.amount, this.brewStartedAt, this.brewStartedBy, this.brewCompletedAt, this.brewCompletedBy, this.dumpedAt, this.dumpedBy, this.dumpReason, this.dumpNote, this.dumpStaff, this.dumpStage, final  List<RecallRecord> recalls = const [], final  List<RecallRecord> cancelledRecalls = const [], this.recallScanCount = 0, this.recallScanAt}): _logs = logs,_selectedOptions = selectedOptions,_recalls = recalls,_cancelledRecalls = cancelledRecalls,super._();
   factory _SubItem.fromJson(Map<String, dynamic> json) => _$SubItemFromJson(json);
 
 @override@JsonKey() final  String menuName;
@@ -328,6 +359,11 @@ class _SubItem extends SubItem {
 // POS item type (COFFEE, TEA, FOOD) and this cup's amount, kept for
 // order sync; null for kiosk items.
 @override final  String? itemType;
+// Takeout or dine-in for this cup (POS / kiosk `items[].orderType`, or
+// the order's own when it has one value); null when unknown. Shown as
+// T / D next to the menu name, a hint for preparing the cup only.
+// ignore: invalid_annotation_target
+@override@JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) final  OrderType? orderType;
 @override final  int? amount;
 // Order sync times, each set once: brewing started when this cup's
 // label was detached (or it was moved into BREW by hand); brewing
@@ -337,6 +373,48 @@ class _SubItem extends SubItem {
 @override final  String? brewStartedBy;
 @override final  DateTime? brewCompletedAt;
 @override final  String? brewCompletedBy;
+// DUMP (a picked-up cup that was thrown away): set when staff mark the
+// cup DUMP on its DONE label (also in an order marked DUMP as a whole,
+// Order.dumpDueAt). The cup stays DONE (pickedUp); only these fields
+// mark it. dumpedBy is the Hub that marked it.
+@override final  DateTime? dumpedAt;
+@override final  String? dumpedBy;
+// The reason staff picked in the DUMP popup (DumpReason.code), the
+// free text for OTHER, and the staff member (name) who recorded it.
+@override final  String? dumpReason;
+@override final  String? dumpNote;
+@override final  String? dumpStaff;
+// The cup's stage (NEW / BREW / CALL) when its order was DUMPed at EOD:
+// a cup still NEW wasted no drink. Null for any other DUMP.
+@override final  String? dumpStage;
+// RECALL (remake): one record per round, oldest first (see
+// RecallRecord). The cup's own brew times above stay the first making.
+ final  List<RecallRecord> _recalls;
+// RECALL (remake): one record per round, oldest first (see
+// RecallRecord). The cup's own brew times above stay the first making.
+@override@JsonKey() List<RecallRecord> get recalls {
+  if (_recalls is EqualUnmodifiableListView) return _recalls;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_recalls);
+}
+
+// RECALL rounds staff cancelled (recalled by mistake), oldest first:
+// kept for audit with their cancelledAt, never counted as a RECALL.
+ final  List<RecallRecord> _cancelledRecalls;
+// RECALL rounds staff cancelled (recalled by mistake), oldest first:
+// kept for audit with their cancelledAt, never counted as a RECALL.
+@override@JsonKey() List<RecallRecord> get cancelledRecalls {
+  if (_cancelledRecalls is EqualUnmodifiableListView) return _cancelledRecalls;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_cancelledRecalls);
+}
+
+// RECALL by QR: complete scans of this cup's label while it is CALL or
+// DONE, counted within FlowHubCubit's RECALL scan window. FlowHub shows
+// the progress (RECALL 1/3); reset when the window passes. Not sent to
+// the cloud.
+@override@JsonKey() final  int recallScanCount;
+@override final  DateTime? recallScanAt;
 
 /// Create a copy of SubItem
 /// with the given fields replaced by the non-null parameter values.
@@ -351,16 +429,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SubItem&&(identical(other.menuName, menuName) || other.menuName == menuName)&&(identical(other.status, status) || other.status == status)&&(identical(other.progress, progress) || other.progress == progress)&&const DeepCollectionEquality().equals(other._logs, _logs)&&(identical(other.isExtracting, isExtracting) || other.isExtracting == isExtracting)&&(identical(other.isError, isError) || other.isError == isError)&&(identical(other.errorCode, errorCode) || other.errorCode == errorCode)&&(identical(other.currentStage, currentStage) || other.currentStage == currentStage)&&(identical(other.skuNo, skuNo) || other.skuNo == skuNo)&&(identical(other.temp, temp) || other.temp == temp)&&(identical(other.size, size) || other.size == size)&&const DeepCollectionEquality().equals(other._selectedOptions, _selectedOptions)&&(identical(other.phaseStartedAt, phaseStartedAt) || other.phaseStartedAt == phaseStartedAt)&&(identical(other.phaseStartProgress, phaseStartProgress) || other.phaseStartProgress == phaseStartProgress)&&(identical(other.phaseTargetProgress, phaseTargetProgress) || other.phaseTargetProgress == phaseTargetProgress)&&(identical(other.phaseDurationSeconds, phaseDurationSeconds) || other.phaseDurationSeconds == phaseDurationSeconds)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.ledColorHex, ledColorHex) || other.ledColorHex == ledColorHex)&&(identical(other.manual, manual) || other.manual == manual)&&(identical(other.itemType, itemType) || other.itemType == itemType)&&(identical(other.amount, amount) || other.amount == amount)&&(identical(other.brewStartedAt, brewStartedAt) || other.brewStartedAt == brewStartedAt)&&(identical(other.brewStartedBy, brewStartedBy) || other.brewStartedBy == brewStartedBy)&&(identical(other.brewCompletedAt, brewCompletedAt) || other.brewCompletedAt == brewCompletedAt)&&(identical(other.brewCompletedBy, brewCompletedBy) || other.brewCompletedBy == brewCompletedBy));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SubItem&&(identical(other.menuName, menuName) || other.menuName == menuName)&&(identical(other.status, status) || other.status == status)&&(identical(other.progress, progress) || other.progress == progress)&&const DeepCollectionEquality().equals(other._logs, _logs)&&(identical(other.isExtracting, isExtracting) || other.isExtracting == isExtracting)&&(identical(other.isError, isError) || other.isError == isError)&&(identical(other.errorCode, errorCode) || other.errorCode == errorCode)&&(identical(other.currentStage, currentStage) || other.currentStage == currentStage)&&(identical(other.skuNo, skuNo) || other.skuNo == skuNo)&&(identical(other.temp, temp) || other.temp == temp)&&(identical(other.size, size) || other.size == size)&&const DeepCollectionEquality().equals(other._selectedOptions, _selectedOptions)&&(identical(other.phaseStartedAt, phaseStartedAt) || other.phaseStartedAt == phaseStartedAt)&&(identical(other.phaseStartProgress, phaseStartProgress) || other.phaseStartProgress == phaseStartProgress)&&(identical(other.phaseTargetProgress, phaseTargetProgress) || other.phaseTargetProgress == phaseTargetProgress)&&(identical(other.phaseDurationSeconds, phaseDurationSeconds) || other.phaseDurationSeconds == phaseDurationSeconds)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.ledColorHex, ledColorHex) || other.ledColorHex == ledColorHex)&&(identical(other.manual, manual) || other.manual == manual)&&(identical(other.itemType, itemType) || other.itemType == itemType)&&(identical(other.orderType, orderType) || other.orderType == orderType)&&(identical(other.amount, amount) || other.amount == amount)&&(identical(other.brewStartedAt, brewStartedAt) || other.brewStartedAt == brewStartedAt)&&(identical(other.brewStartedBy, brewStartedBy) || other.brewStartedBy == brewStartedBy)&&(identical(other.brewCompletedAt, brewCompletedAt) || other.brewCompletedAt == brewCompletedAt)&&(identical(other.brewCompletedBy, brewCompletedBy) || other.brewCompletedBy == brewCompletedBy)&&(identical(other.dumpedAt, dumpedAt) || other.dumpedAt == dumpedAt)&&(identical(other.dumpedBy, dumpedBy) || other.dumpedBy == dumpedBy)&&(identical(other.dumpReason, dumpReason) || other.dumpReason == dumpReason)&&(identical(other.dumpNote, dumpNote) || other.dumpNote == dumpNote)&&(identical(other.dumpStaff, dumpStaff) || other.dumpStaff == dumpStaff)&&(identical(other.dumpStage, dumpStage) || other.dumpStage == dumpStage)&&const DeepCollectionEquality().equals(other._recalls, _recalls)&&const DeepCollectionEquality().equals(other._cancelledRecalls, _cancelledRecalls)&&(identical(other.recallScanCount, recallScanCount) || other.recallScanCount == recallScanCount)&&(identical(other.recallScanAt, recallScanAt) || other.recallScanAt == recallScanAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hashAll([runtimeType,menuName,status,progress,const DeepCollectionEquality().hash(_logs),isExtracting,isError,errorCode,currentStage,skuNo,temp,size,const DeepCollectionEquality().hash(_selectedOptions),phaseStartedAt,phaseStartProgress,phaseTargetProgress,phaseDurationSeconds,stage,ledColorHex,manual,itemType,amount,brewStartedAt,brewStartedBy,brewCompletedAt,brewCompletedBy]);
+int get hashCode => Object.hashAll([runtimeType,menuName,status,progress,const DeepCollectionEquality().hash(_logs),isExtracting,isError,errorCode,currentStage,skuNo,temp,size,const DeepCollectionEquality().hash(_selectedOptions),phaseStartedAt,phaseStartProgress,phaseTargetProgress,phaseDurationSeconds,stage,ledColorHex,manual,itemType,orderType,amount,brewStartedAt,brewStartedBy,brewCompletedAt,brewCompletedBy,dumpedAt,dumpedBy,dumpReason,dumpNote,dumpStaff,dumpStage,const DeepCollectionEquality().hash(_recalls),const DeepCollectionEquality().hash(_cancelledRecalls),recallScanCount,recallScanAt]);
 
 @override
 String toString() {
-  return 'SubItem(menuName: $menuName, status: $status, progress: $progress, logs: $logs, isExtracting: $isExtracting, isError: $isError, errorCode: $errorCode, currentStage: $currentStage, skuNo: $skuNo, temp: $temp, size: $size, selectedOptions: $selectedOptions, phaseStartedAt: $phaseStartedAt, phaseStartProgress: $phaseStartProgress, phaseTargetProgress: $phaseTargetProgress, phaseDurationSeconds: $phaseDurationSeconds, stage: $stage, ledColorHex: $ledColorHex, manual: $manual, itemType: $itemType, amount: $amount, brewStartedAt: $brewStartedAt, brewStartedBy: $brewStartedBy, brewCompletedAt: $brewCompletedAt, brewCompletedBy: $brewCompletedBy)';
+  return 'SubItem(menuName: $menuName, status: $status, progress: $progress, logs: $logs, isExtracting: $isExtracting, isError: $isError, errorCode: $errorCode, currentStage: $currentStage, skuNo: $skuNo, temp: $temp, size: $size, selectedOptions: $selectedOptions, phaseStartedAt: $phaseStartedAt, phaseStartProgress: $phaseStartProgress, phaseTargetProgress: $phaseTargetProgress, phaseDurationSeconds: $phaseDurationSeconds, stage: $stage, ledColorHex: $ledColorHex, manual: $manual, itemType: $itemType, orderType: $orderType, amount: $amount, brewStartedAt: $brewStartedAt, brewStartedBy: $brewStartedBy, brewCompletedAt: $brewCompletedAt, brewCompletedBy: $brewCompletedBy, dumpedAt: $dumpedAt, dumpedBy: $dumpedBy, dumpReason: $dumpReason, dumpNote: $dumpNote, dumpStaff: $dumpStaff, dumpStage: $dumpStage, recalls: $recalls, cancelledRecalls: $cancelledRecalls, recallScanCount: $recallScanCount, recallScanAt: $recallScanAt)';
 }
 
 
@@ -371,7 +449,7 @@ abstract mixin class _$SubItemCopyWith<$Res> implements $SubItemCopyWith<$Res> {
   factory _$SubItemCopyWith(_SubItem value, $Res Function(_SubItem) _then) = __$SubItemCopyWithImpl;
 @override @useResult
 $Res call({
- String menuName, OrderStatus status, double progress, List<String> logs, bool isExtracting, bool isError, String? errorCode, String currentStage, String skuNo, String temp, String size, List<SelectedOption> selectedOptions, DateTime? phaseStartedAt, double phaseStartProgress, double phaseTargetProgress, int phaseDurationSeconds, ProductionStage stage, String? ledColorHex, bool manual, String? itemType, int? amount, DateTime? brewStartedAt, String? brewStartedBy, DateTime? brewCompletedAt, String? brewCompletedBy
+ String menuName, OrderStatus status, double progress, List<String> logs, bool isExtracting, bool isError, String? errorCode, String currentStage, String skuNo, String temp, String size, List<SelectedOption> selectedOptions, DateTime? phaseStartedAt, double phaseStartProgress, double phaseTargetProgress, int phaseDurationSeconds, ProductionStage stage, String? ledColorHex, bool manual, String? itemType,@JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) OrderType? orderType, int? amount, DateTime? brewStartedAt, String? brewStartedBy, DateTime? brewCompletedAt, String? brewCompletedBy, DateTime? dumpedAt, String? dumpedBy, String? dumpReason, String? dumpNote, String? dumpStaff, String? dumpStage, List<RecallRecord> recalls, List<RecallRecord> cancelledRecalls, int recallScanCount, DateTime? recallScanAt
 });
 
 
@@ -388,7 +466,7 @@ class __$SubItemCopyWithImpl<$Res>
 
 /// Create a copy of SubItem
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? menuName = null,Object? status = null,Object? progress = null,Object? logs = null,Object? isExtracting = null,Object? isError = null,Object? errorCode = freezed,Object? currentStage = null,Object? skuNo = null,Object? temp = null,Object? size = null,Object? selectedOptions = null,Object? phaseStartedAt = freezed,Object? phaseStartProgress = null,Object? phaseTargetProgress = null,Object? phaseDurationSeconds = null,Object? stage = null,Object? ledColorHex = freezed,Object? manual = null,Object? itemType = freezed,Object? amount = freezed,Object? brewStartedAt = freezed,Object? brewStartedBy = freezed,Object? brewCompletedAt = freezed,Object? brewCompletedBy = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? menuName = null,Object? status = null,Object? progress = null,Object? logs = null,Object? isExtracting = null,Object? isError = null,Object? errorCode = freezed,Object? currentStage = null,Object? skuNo = null,Object? temp = null,Object? size = null,Object? selectedOptions = null,Object? phaseStartedAt = freezed,Object? phaseStartProgress = null,Object? phaseTargetProgress = null,Object? phaseDurationSeconds = null,Object? stage = null,Object? ledColorHex = freezed,Object? manual = null,Object? itemType = freezed,Object? orderType = freezed,Object? amount = freezed,Object? brewStartedAt = freezed,Object? brewStartedBy = freezed,Object? brewCompletedAt = freezed,Object? brewCompletedBy = freezed,Object? dumpedAt = freezed,Object? dumpedBy = freezed,Object? dumpReason = freezed,Object? dumpNote = freezed,Object? dumpStaff = freezed,Object? dumpStage = freezed,Object? recalls = null,Object? cancelledRecalls = null,Object? recallScanCount = null,Object? recallScanAt = freezed,}) {
   return _then(_SubItem(
 menuName: null == menuName ? _self.menuName : menuName // ignore: cast_nullable_to_non_nullable
 as String,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
@@ -410,12 +488,23 @@ as int,stage: null == stage ? _self.stage : stage // ignore: cast_nullable_to_no
 as ProductionStage,ledColorHex: freezed == ledColorHex ? _self.ledColorHex : ledColorHex // ignore: cast_nullable_to_non_nullable
 as String?,manual: null == manual ? _self.manual : manual // ignore: cast_nullable_to_non_nullable
 as bool,itemType: freezed == itemType ? _self.itemType : itemType // ignore: cast_nullable_to_non_nullable
-as String?,amount: freezed == amount ? _self.amount : amount // ignore: cast_nullable_to_non_nullable
+as String?,orderType: freezed == orderType ? _self.orderType : orderType // ignore: cast_nullable_to_non_nullable
+as OrderType?,amount: freezed == amount ? _self.amount : amount // ignore: cast_nullable_to_non_nullable
 as int?,brewStartedAt: freezed == brewStartedAt ? _self.brewStartedAt : brewStartedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,brewStartedBy: freezed == brewStartedBy ? _self.brewStartedBy : brewStartedBy // ignore: cast_nullable_to_non_nullable
 as String?,brewCompletedAt: freezed == brewCompletedAt ? _self.brewCompletedAt : brewCompletedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,brewCompletedBy: freezed == brewCompletedBy ? _self.brewCompletedBy : brewCompletedBy // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,dumpedAt: freezed == dumpedAt ? _self.dumpedAt : dumpedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,dumpedBy: freezed == dumpedBy ? _self.dumpedBy : dumpedBy // ignore: cast_nullable_to_non_nullable
+as String?,dumpReason: freezed == dumpReason ? _self.dumpReason : dumpReason // ignore: cast_nullable_to_non_nullable
+as String?,dumpNote: freezed == dumpNote ? _self.dumpNote : dumpNote // ignore: cast_nullable_to_non_nullable
+as String?,dumpStaff: freezed == dumpStaff ? _self.dumpStaff : dumpStaff // ignore: cast_nullable_to_non_nullable
+as String?,dumpStage: freezed == dumpStage ? _self.dumpStage : dumpStage // ignore: cast_nullable_to_non_nullable
+as String?,recalls: null == recalls ? _self._recalls : recalls // ignore: cast_nullable_to_non_nullable
+as List<RecallRecord>,cancelledRecalls: null == cancelledRecalls ? _self._cancelledRecalls : cancelledRecalls // ignore: cast_nullable_to_non_nullable
+as List<RecallRecord>,recallScanCount: null == recallScanCount ? _self.recallScanCount : recallScanCount // ignore: cast_nullable_to_non_nullable
+as int,recallScanAt: freezed == recallScanAt ? _self.recallScanAt : recallScanAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 

@@ -1,5 +1,6 @@
 import 'package:flowhub/core/utils/cloud_format.dart';
 import 'package:flowhub/domain/entities/order/order.dart';
+import 'package:flowhub/domain/entities/recall/recall_record.dart';
 import 'package:flowhub/domain/entities/sub_item/sub_item.dart';
 import 'package:flowhub/domain/enums/order_status.dart';
 
@@ -50,6 +51,23 @@ extension OrderSyncMapper on Order {
         'pickedUpBy': _limit(pickedUpBy!, 64),
       'cancelledAt': CloudFormat.timestampOrNull(cancelledAt),
       if (cancelledBy != null) 'cancelledBy': _limit(cancelledBy!, 64),
+      // DUMP of the whole order: new fields, sent only then. dumpedAt is
+      // when it was processed (cups cleared past the DUMP time, swiped, or
+      // chosen at EOD); dumpDueAt is when the DUMP time passed in CALL
+      // (automatic only). The cups really thrown away carry their own dump
+      // fields.
+      // dumped / dumpedAt are set together, only when DUMP is processed
+      // (cups cleared, swipe or EOD); the DUMP time passing only sets
+      // dumpDueAt. dumpPath AUTO / MANUAL / EOD, dumpedCupCount the drinks
+      // thrown away (see Order.dumpedCupCount).
+      if (dumpedAt != null) ...<String, dynamic>{
+        'dumped': true,
+        'dumpedAt': CloudFormat.timestampOrNull(dumpedAt),
+        if (dumpPath != null) 'dumpPath': dumpPath,
+        if (dumpedCupCount != null) 'dumpedCupCount': dumpedCupCount,
+      },
+      if (dumpDueAt != null)
+        'dumpDueAt': CloudFormat.timestampOrNull(dumpDueAt),
       'items': <Map<String, dynamic>>[
         for (int i = 0; i < items.length; i++)
           items[i].toSyncItem(i + 1, orderCancelled: isCancelled),
@@ -161,5 +179,72 @@ extension SubItemSyncMapper on SubItem {
         if (brewStartedBy != null) 'brewStartedBy': brewStartedBy,
         'brewCompletedAt': CloudFormat.timestampOrNull(brewCompletedAt),
         if (brewCompletedBy != null) 'brewCompletedBy': brewCompletedBy,
+        // DUMP: new fields next to the existing ones; the cup's status
+        // stays DONE. Sent only for a dumped cup.
+        if (dumpedAt != null) ...<String, dynamic>{
+          'dumped': true,
+          'dumpedAt': CloudFormat.timestampOrNull(dumpedAt),
+          if (dumpedBy != null) 'dumpedBy': OrderSyncMapper._limit(dumpedBy!, 64),
+          if (dumpReason != null) 'dumpReason': dumpReason,
+          if (dumpNote != null) 'dumpNote': OrderSyncMapper._limit(dumpNote!, 200),
+          if (dumpStaff != null) 'dumpStaff': OrderSyncMapper._limit(dumpStaff!, 64),
+          // NEW / BREW / CALL at an EOD DUMP (NEW wasted no drink).
+          if (dumpStage != null) 'dumpStage': dumpStage,
+        },
+        // RECALL: every remake round, oldest first, next to the first
+        // making's brew times above (which never change). Sent only for a
+        // recalled cup.
+        // if (recalls.isNotEmpty) ...<String, dynamic>{
+        //   'recallCount': recalls.length,
+        //   'recalledAt': CloudFormat.timestampOrNull(recalls.last.recalledAt),
+        //   'recalls': <Map<String, dynamic>>[
+        //     for (int r = 0; r < recalls.length; r++)
+        //       recalls[r].toSyncRecall(r + 1),
+        //   ],
+        // },
+        // Cancelled rounds are listed too (with cancelledAt), in time order,
+        // but recallCount / recalledAt count only the real ones.
+        if (recalls.isNotEmpty || cancelledRecalls.isNotEmpty)
+          ...<String, dynamic>{
+            'recallCount': recalls.length,
+            'recalledAt': recalls.isEmpty
+                ? null
+                : CloudFormat.timestampOrNull(recalls.last.recalledAt),
+            'recalls': () {
+              final List<RecallRecord> all = <RecallRecord>[
+                ...recalls,
+                ...cancelledRecalls,
+              ]..sort((RecallRecord a, RecallRecord b) =>
+                  a.recalledAt.compareTo(b.recalledAt));
+              return <Map<String, dynamic>>[
+                for (int r = 0; r < all.length; r++) all[r].toSyncRecall(r + 1),
+              ];
+            }(),
+          },
+      };
+}
+
+extension RecallRecordSyncMapper on RecallRecord {
+  /// One RECALL round of a cup ([round] from 1).
+  Map<String, dynamic> toSyncRecall(int round) => <String, dynamic>{
+        'round': round,
+        'recalledAt': CloudFormat.timestampOrNull(recalledAt),
+        if (recalledBy != null)
+          'recalledBy': OrderSyncMapper._limit(recalledBy!, 64),
+        'method': method,
+        'fromStage': fromStage,
+        if (reason != null) 'reason': reason,
+        if (note != null) 'note': OrderSyncMapper._limit(note!, 200),
+        if (staff != null) 'staff': OrderSyncMapper._limit(staff!, 64),
+        // The reprinted label's peel (remake start), null if never peeled.
+        'brewStartedAt': CloudFormat.timestampOrNull(brewStartedAt),
+        if (brewStartedBy != null)
+          'brewStartedBy': OrderSyncMapper._limit(brewStartedBy!, 64),
+        'brewCompletedAt': CloudFormat.timestampOrNull(brewCompletedAt),
+        if (brewCompletedBy != null)
+          'brewCompletedBy': OrderSyncMapper._limit(brewCompletedBy!, 64),
+        // Cancelled by staff (recalled by mistake): kept for audit only.
+        if (cancelledAt != null)
+          'cancelledAt': CloudFormat.timestampOrNull(cancelledAt),
       };
 }

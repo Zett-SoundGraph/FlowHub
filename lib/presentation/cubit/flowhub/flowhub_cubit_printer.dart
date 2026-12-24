@@ -18,12 +18,24 @@ extension _FlowHubCubitPrinterExtension on FlowHubCubit {
   /// 3. Capture [OrderLabelWidget] to PNG bytes via [ScreenshotController]
   /// 4. Send bytes to [_printLabel] use case and log the result
   Future<void> _processPrintQueue() async {
-    if (_isPrinting || _pendingPrintJobs.isEmpty || _awaitingDetachQueue.isNotEmpty) {
+    // Every queue change ends up here: keep the Label Queue screen current.
+    this._refreshLabelQueue();
+    // if (_isPrinting || _pendingPrintJobs.isEmpty || _awaitingDetachQueue.isNotEmpty) {
+    // Also waits while printing is stopped (printer lost or a label failed,
+    // see flowhub_cubit_label_queue.dart). Not gated on the connection
+    // flag itself: a missed CONNECTED would then block printing for good,
+    // while a label sent to an off printer just fails and stops printing.
+    if (_isPrinting ||
+        _pendingPrintJobs.isEmpty ||
+        _awaitingDetachQueue.isNotEmpty ||
+        state.labelPrintPaused) {
       return;
     }
 
     _isPrinting = true;
     final task = _pendingPrintJobs.removeAt(0);
+    // No longer waiting: a RECALL label (if it was one) is printing now.
+    _recallPrintKeys.remove('${task.orderNo}#${task.subItemIndex}');
     // Tag the label so the printer's printed report can be matched to it.
     _nextLabelId = _nextLabelId % 255 + 1;
     final int labelId = _nextLabelId;
@@ -31,6 +43,7 @@ extension _FlowHubCubitPrinterExtension on FlowHubCubit {
     _inFlightLabelId = labelId;
     _inFlightDropped = false;
     _earlyPrintedLabelId = null;
+    this._refreshLabelQueue();
 
     final orderIndex = state.orders.indexWhere((o) => o.orderNo == task.orderNo);
     final subItem = orderIndex != -1 && task.subItemIndex < state.orders[orderIndex].items.length
@@ -88,7 +101,15 @@ extension _FlowHubCubitPrinterExtension on FlowHubCubit {
       );
       // (await _printLabel(captured)).fold(
       (await _printLabel((pngBytes: captured, labelId: labelId))).fold(
-        (e) => Log.e('Printer', 'Print failed: ${e.message}'),
+        // (e) => Log.e('Printer', 'Print failed: ${e.message}'),
+        // Not lost: back to the front of the queue, and printing stops
+        // until staff press Reprint (Label Queue).
+        (e) {
+          Log.e('Printer', 'Print failed: ${e.message}');
+          if (_inFlightDropped) return;
+          _pendingPrintJobs.insert(0, task);
+          this._pauseLabelPrinting('label ${task.orderNo} failed to print');
+        },
         (_) {
           if (_inFlightDropped) {
             // Released by hand while it was being sent — nothing to wait for.
@@ -126,6 +147,8 @@ extension _FlowHubCubitPrinterExtension on FlowHubCubit {
       // A label released mid-send leaves nothing waiting: go on to the next.
       if (dropped) {
         unawaited(this._processPrintQueue());
+      } else {
+        this._refreshLabelQueue();
       }
     }
   }

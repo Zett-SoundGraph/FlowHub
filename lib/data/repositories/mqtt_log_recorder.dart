@@ -50,6 +50,21 @@ class MqttLogRecorder {
   String? _lastObjectIds;
   DateTime? _lastObjectKeptAt;
 
+  /// The complete scan topic, and the one a RECALL scan is filed under.
+  static const String _topicQrComplete = 'beta/qr/complete';
+  static const String _topicQrRecall = 'beta/qr/recall';
+
+  /// How long a complete scan waits for the Hub to say what it was.
+  static const Duration _scanVerdictWait = Duration(seconds: 2);
+
+  /// Verdicts kept for scans not recorded (yet), at most.
+  static const int _maxScanVerdicts = 200;
+
+  /// What each complete scan turned out to be, by eventId: the RECALL scan
+  /// progress, or null for a real complete scan.
+  final Map<String, Completer<({int scan, int needed})?>> _scanVerdicts =
+      <String, Completer<({int scan, int needed})?>>{};
+
   /// Serializes the writes, so seq follows the arrival order.
   Future<void> _queue = Future<void>.value();
   StreamSubscription<MqttTapMessage>? _subscription;
@@ -127,8 +142,61 @@ class MqttLogRecorder {
     return _queue;
   }
 
+  /// See [FlowLogRepository.resolveCompleteScan].
+  void resolveCompleteScan(
+    String eventId, {
+    int? recallScan,
+    int? recallScansNeeded,
+  }) {
+    if (eventId.isEmpty) return;
+    final Completer<({int scan, int needed})?> verdict =
+        _scanVerdicts.putIfAbsent(eventId, Completer.new);
+    if (!verdict.isCompleted) {
+      verdict.complete(
+        recallScan == null
+            ? null
+            : (scan: recallScan, needed: recallScansNeeded ?? recallScan),
+      );
+    }
+    while (_scanVerdicts.length > _maxScanVerdicts) {
+      _scanVerdicts.remove(_scanVerdicts.keys.first);
+    }
+  }
+
+  /// [message] as it is filed: a complete scan the Hub took as a RECALL
+  /// scan becomes `beta/qr/recall`, with `recallScan` / `recallScansNeeded`
+  /// (e.g. 2 / 3) and `recalled` (the scan that recalled the cup). Any other
+  /// message, or a scan with no verdict within [_scanVerdictWait] (kept as a
+  /// complete scan), is unchanged.
+  Future<MqttTapMessage> _filedAsRecall(MqttTapMessage message) async {
+    if (message.topic != _topicQrComplete) return message;
+    final Object? payload = MqttLogRules.decodePayload(message.text);
+    final String? eventId = MqttLogRules.eventIdOf(payload);
+    if (payload is! Map || eventId == null) return message;
+    final Completer<({int scan, int needed})?> verdict =
+        _scanVerdicts.putIfAbsent(eventId, Completer.new);
+    final ({int scan, int needed})? recall = await verdict.future
+        .timeout(_scanVerdictWait, onTimeout: () => null);
+    _scanVerdicts.remove(eventId);
+    if (recall == null) return message;
+    return (
+      topic: _topicQrRecall,
+      text: jsonEncode(<String, Object?>{
+        ...payload.map((Object? k, Object? v) => MapEntry(k.toString(), v)),
+        'recallScan': recall.scan,
+        'recallScansNeeded': recall.needed,
+        'recalled': recall.scan >= recall.needed,
+      }),
+      retained: message.retained,
+      receivedAt: message.receivedAt,
+    );
+  }
+
   Future<void> _record(MqttTapMessage message) async {
     if (message.retained) return;
+    // A RECALL scan is not a complete scan (Flow Cloud takes a cup's Call
+    // time from its last beta/qr/complete).
+    message = await _filedAsRecall(message);
     final MqttLogRule rule = MqttLogRules.ruleFor(message.topic);
     if (rule == MqttLogRule.skip) return;
     Object? payload = MqttLogRules.decodePayload(message.text);

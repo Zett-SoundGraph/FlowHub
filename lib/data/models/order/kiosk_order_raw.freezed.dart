@@ -304,7 +304,9 @@ as List<KioskOrderItemRaw>,orderType: freezed == orderType ? _self.orderType : o
 /// @nodoc
 mixin _$KioskOrderItemRaw {
 
- int get seq; String get skuNo; String get menuName; String get temp; String get size; List<SelectedOption> get options;
+ int get seq; String get skuNo; String get menuName; String get temp; String get size; List<SelectedOption> get options;// This cup's dine-in / takeout value (see OrderTypeMapper.cupFromRaw).
+// ignore: invalid_annotation_target
+@JsonKey(name: OrderTypeMapper.field) Object? get orderType;
 /// Create a copy of KioskOrderItemRaw
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -317,16 +319,16 @@ $KioskOrderItemRawCopyWith<KioskOrderItemRaw> get copyWith => _$KioskOrderItemRa
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is KioskOrderItemRaw&&(identical(other.seq, seq) || other.seq == seq)&&(identical(other.skuNo, skuNo) || other.skuNo == skuNo)&&(identical(other.menuName, menuName) || other.menuName == menuName)&&(identical(other.temp, temp) || other.temp == temp)&&(identical(other.size, size) || other.size == size)&&const DeepCollectionEquality().equals(other.options, options));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is KioskOrderItemRaw&&(identical(other.seq, seq) || other.seq == seq)&&(identical(other.skuNo, skuNo) || other.skuNo == skuNo)&&(identical(other.menuName, menuName) || other.menuName == menuName)&&(identical(other.temp, temp) || other.temp == temp)&&(identical(other.size, size) || other.size == size)&&const DeepCollectionEquality().equals(other.options, options)&&const DeepCollectionEquality().equals(other.orderType, orderType));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,seq,skuNo,menuName,temp,size,const DeepCollectionEquality().hash(options));
+int get hashCode => Object.hash(runtimeType,seq,skuNo,menuName,temp,size,const DeepCollectionEquality().hash(options),const DeepCollectionEquality().hash(orderType));
 
 @override
 String toString() {
-  return 'KioskOrderItemRaw(seq: $seq, skuNo: $skuNo, menuName: $menuName, temp: $temp, size: $size, options: $options)';
+  return 'KioskOrderItemRaw(seq: $seq, skuNo: $skuNo, menuName: $menuName, temp: $temp, size: $size, options: $options, orderType: $orderType)';
 }
 
 
@@ -337,7 +339,7 @@ abstract mixin class $KioskOrderItemRawCopyWith<$Res>  {
   factory $KioskOrderItemRawCopyWith(KioskOrderItemRaw value, $Res Function(KioskOrderItemRaw) _then) = _$KioskOrderItemRawCopyWithImpl;
 @useResult
 $Res call({
- int seq, String skuNo, String menuName, String temp, String size, List<SelectedOption> options
+ int seq, String skuNo, String menuName, String temp, String size, List<SelectedOption> options,@JsonKey(name: OrderTypeMapper.field) Object? orderType
 });
 
 
@@ -354,7 +356,7 @@ class _$KioskOrderItemRawCopyWithImpl<$Res>
 
 /// Create a copy of KioskOrderItemRaw
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? seq = null,Object? skuNo = null,Object? menuName = null,Object? temp = null,Object? size = null,Object? options = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? seq = null,Object? skuNo = null,Object? menuName = null,Object? temp = null,Object? size = null,Object? options = null,Object? orderType = freezed,}) {
   return _then(_self.copyWith(
 seq: null == seq ? _self.seq : seq // ignore: cast_nullable_to_non_nullable
 as int,skuNo: null == skuNo ? _self.skuNo : skuNo // ignore: cast_nullable_to_non_nullable
@@ -362,7 +364,7 @@ as String,menuName: null == menuName ? _self.menuName : menuName // ignore: cast
 as String,temp: null == temp ? _self.temp : temp // ignore: cast_nullable_to_non_nullable
 as String,size: null == size ? _self.size : size // ignore: cast_nullable_to_non_nullable
 as String,options: null == options ? _self.options : options // ignore: cast_nullable_to_non_nullable
-as List<SelectedOption>,
+as List<SelectedOption>,orderType: freezed == orderType ? _self.orderType : orderType ,
   ));
 }
 
@@ -447,10 +449,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int seq,  String skuNo,  String menuName,  String temp,  String size,  List<SelectedOption> options)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int seq,  String skuNo,  String menuName,  String temp,  String size,  List<SelectedOption> options, @JsonKey(name: OrderTypeMapper.field)  Object? orderType)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _KioskOrderItemRaw() when $default != null:
-return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that.options);case _:
+return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that.options,_that.orderType);case _:
   return orElse();
 
 }
@@ -468,10 +470,10 @@ return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int seq,  String skuNo,  String menuName,  String temp,  String size,  List<SelectedOption> options)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int seq,  String skuNo,  String menuName,  String temp,  String size,  List<SelectedOption> options, @JsonKey(name: OrderTypeMapper.field)  Object? orderType)  $default,) {final _that = this;
 switch (_that) {
 case _KioskOrderItemRaw():
-return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that.options);case _:
+return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that.options,_that.orderType);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -488,10 +490,10 @@ return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int seq,  String skuNo,  String menuName,  String temp,  String size,  List<SelectedOption> options)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int seq,  String skuNo,  String menuName,  String temp,  String size,  List<SelectedOption> options, @JsonKey(name: OrderTypeMapper.field)  Object? orderType)?  $default,) {final _that = this;
 switch (_that) {
 case _KioskOrderItemRaw() when $default != null:
-return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that.options);case _:
+return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that.options,_that.orderType);case _:
   return null;
 
 }
@@ -503,7 +505,7 @@ return $default(_that.seq,_that.skuNo,_that.menuName,_that.temp,_that.size,_that
 @JsonSerializable()
 
 class _KioskOrderItemRaw extends KioskOrderItemRaw {
-  const _KioskOrderItemRaw({this.seq = 0, this.skuNo = '', this.menuName = '', this.temp = '', this.size = '', final  List<SelectedOption> options = const []}): _options = options,super._();
+  const _KioskOrderItemRaw({this.seq = 0, this.skuNo = '', this.menuName = '', this.temp = '', this.size = '', final  List<SelectedOption> options = const [], @JsonKey(name: OrderTypeMapper.field) this.orderType}): _options = options,super._();
   factory _KioskOrderItemRaw.fromJson(Map<String, dynamic> json) => _$KioskOrderItemRawFromJson(json);
 
 @override@JsonKey() final  int seq;
@@ -518,6 +520,9 @@ class _KioskOrderItemRaw extends KioskOrderItemRaw {
   return EqualUnmodifiableListView(_options);
 }
 
+// This cup's dine-in / takeout value (see OrderTypeMapper.cupFromRaw).
+// ignore: invalid_annotation_target
+@override@JsonKey(name: OrderTypeMapper.field) final  Object? orderType;
 
 /// Create a copy of KioskOrderItemRaw
 /// with the given fields replaced by the non-null parameter values.
@@ -532,16 +537,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _KioskOrderItemRaw&&(identical(other.seq, seq) || other.seq == seq)&&(identical(other.skuNo, skuNo) || other.skuNo == skuNo)&&(identical(other.menuName, menuName) || other.menuName == menuName)&&(identical(other.temp, temp) || other.temp == temp)&&(identical(other.size, size) || other.size == size)&&const DeepCollectionEquality().equals(other._options, _options));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _KioskOrderItemRaw&&(identical(other.seq, seq) || other.seq == seq)&&(identical(other.skuNo, skuNo) || other.skuNo == skuNo)&&(identical(other.menuName, menuName) || other.menuName == menuName)&&(identical(other.temp, temp) || other.temp == temp)&&(identical(other.size, size) || other.size == size)&&const DeepCollectionEquality().equals(other._options, _options)&&const DeepCollectionEquality().equals(other.orderType, orderType));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,seq,skuNo,menuName,temp,size,const DeepCollectionEquality().hash(_options));
+int get hashCode => Object.hash(runtimeType,seq,skuNo,menuName,temp,size,const DeepCollectionEquality().hash(_options),const DeepCollectionEquality().hash(orderType));
 
 @override
 String toString() {
-  return 'KioskOrderItemRaw(seq: $seq, skuNo: $skuNo, menuName: $menuName, temp: $temp, size: $size, options: $options)';
+  return 'KioskOrderItemRaw(seq: $seq, skuNo: $skuNo, menuName: $menuName, temp: $temp, size: $size, options: $options, orderType: $orderType)';
 }
 
 
@@ -552,7 +557,7 @@ abstract mixin class _$KioskOrderItemRawCopyWith<$Res> implements $KioskOrderIte
   factory _$KioskOrderItemRawCopyWith(_KioskOrderItemRaw value, $Res Function(_KioskOrderItemRaw) _then) = __$KioskOrderItemRawCopyWithImpl;
 @override @useResult
 $Res call({
- int seq, String skuNo, String menuName, String temp, String size, List<SelectedOption> options
+ int seq, String skuNo, String menuName, String temp, String size, List<SelectedOption> options,@JsonKey(name: OrderTypeMapper.field) Object? orderType
 });
 
 
@@ -569,7 +574,7 @@ class __$KioskOrderItemRawCopyWithImpl<$Res>
 
 /// Create a copy of KioskOrderItemRaw
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? seq = null,Object? skuNo = null,Object? menuName = null,Object? temp = null,Object? size = null,Object? options = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? seq = null,Object? skuNo = null,Object? menuName = null,Object? temp = null,Object? size = null,Object? options = null,Object? orderType = freezed,}) {
   return _then(_KioskOrderItemRaw(
 seq: null == seq ? _self.seq : seq // ignore: cast_nullable_to_non_nullable
 as int,skuNo: null == skuNo ? _self.skuNo : skuNo // ignore: cast_nullable_to_non_nullable
@@ -577,7 +582,7 @@ as String,menuName: null == menuName ? _self.menuName : menuName // ignore: cast
 as String,temp: null == temp ? _self.temp : temp // ignore: cast_nullable_to_non_nullable
 as String,size: null == size ? _self.size : size // ignore: cast_nullable_to_non_nullable
 as String,options: null == options ? _self._options : options // ignore: cast_nullable_to_non_nullable
-as List<SelectedOption>,
+as List<SelectedOption>,orderType: freezed == orderType ? _self.orderType : orderType ,
   ));
 }
 

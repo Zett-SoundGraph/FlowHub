@@ -26,12 +26,17 @@ abstract interface class IMqttDataSource {
   /// eventSource), empty when unknown.
   Stream<({String orderNo, String menuName, String source})> get pickupCompleteStream;
   Stream<String> get barcodeScanStream;
+  /// Like [barcodeScanStream], with the reader that sent the scan (its
+  /// eventId without the counter, see [MqttDataSource.eventSource]).
+  Stream<({String raw, String source})> get brewScanStream;
   /// Raw `beta/qr/complete` scan — the same pipe-delimited label format as
   /// [barcodeScanStream], just scanned at the "this drink is done" station
   /// instead of the "start brewing" one. [source] is the scanner (see
   /// eventSource), empty when unknown.
   // Stream<String> get qrCompleteStream;
-  Stream<({String raw, String source})> get qrCompleteStream;
+  // Stream<({String raw, String source})> get qrCompleteStream;
+  // eventId: the scan's own, so the Flow Log can file a RECALL scan apart.
+  Stream<({String raw, String source, String eventId})> get qrCompleteStream;
   Stream<FleetHeartbeatEvent> get fleetHeartbeatStream;
   Stream<Order> get kioskOrderStream;
   /// Follower-side: the leader's full-state broadcast.
@@ -67,11 +72,30 @@ abstract interface class IMqttDataSource {
   });
   /// Leader-only: tells the pickup table a drink is ready for pickup
   /// (beta/flowhub/pickuptable, type=ORDER_READY).
-  Future<void> publishOrderReady(Order order, SubItem subItem);
+  // Future<void> publishOrderReady(Order order, SubItem subItem);
+  /// [reopened]: moved back from DONE to CALL by hand; sent as
+  /// `"reopened": true` (a new field; absent otherwise).
+  Future<void> publishOrderReady(Order order, SubItem subItem,
+      {bool reopened = false});
   /// Leader-only: tells the pickup table [orderNo] was cancelled
   /// (beta/flowhub/pickuptable, type=ORDER_CANCELLED), so it drops the
   /// order and any grid it laid out for it.
   Future<void> publishOrderCancelled(String orderNo);
+  /// Leader-only: tells the pickup table [orderNo] (display number) passed
+  /// its DUMP time (beta/flowhub/pickuptable, type=ORDER_DUMP). A new type
+  /// next to ORDER_READY / ORDER_CANCELLED; existing types are unchanged.
+  Future<void> publishOrderDump(String orderNo);
+  /// Leader-only: tells the pickup table cup [seq] ([menuName]) of
+  /// [orderNo] (display number) was recalled to be remade
+  /// (beta/flowhub/pickuptable, type=ORDER_RECALL). The pickup table drops
+  /// the order until the cup is ready again (ORDER_READY). A new type;
+  /// existing types are unchanged.
+  Future<void> publishOrderRecall(String orderNo, int seq, String menuName);
+  /// Leader-only: tells the pickup table [orderNo] (display number) was
+  /// moved to DONE by hand on FlowHub (beta/flowhub/pickuptable,
+  /// type=ORDER_DONE), so its guide/grid goes away. A real pickup needs
+  /// none: the table reported it. A new type; existing types are unchanged.
+  Future<void> publishOrderDone(String orderNo);
   /// Leader-only: tells the pickup table to switch its guide/placed/thank-
   /// you rendering to this theme (beta/flowhub/pickuptable,
   /// type=SET_PICKUP_TABLE_THEME) — see FlowHub's Pickup Table Theme
@@ -187,6 +211,12 @@ abstract interface class IMqttDataSource {
   /// `beta/flowhub/pickuptable`, type=SET_CONTENT (not retained): the
   /// image the pickup table shows.
   Future<void> publishPickupTableContent(Map<String, dynamic> body);
+  /// `beta/flowhub/store/status` (retained), leader only: the store's SOD /
+  /// EOD state (PREPARING / OPEN / CLOSED) for the order channels (kiosk).
+  Future<void> publishStoreStatus(Map<String, dynamic> body);
+  /// `beta/flowhub/staff` (retained): the staff list every FlowHub shares.
+  Stream<Map<String, dynamic>> get staffListStream;
+  Future<void> publishStaffList(Map<String, dynamic> body);
   void dispose();
 }
 
@@ -214,6 +244,8 @@ class MqttDataSource implements IMqttDataSource {
   static String _topicBoardContentFor(String deviceId) =>
       'beta/flowhub/board/$deviceId/content';
   static const _topicPromoTrigger = 'beta/flowhub/promo/trigger';
+  static const _topicStoreStatus = 'beta/flowhub/store/status';
+  static const _topicStaffList = 'beta/flowhub/staff';
   static const _topicHeartbeatPrefix = 'beta/system/heartbeat/';
   static const _topicHeartbeatWildcard = '$_topicHeartbeatPrefix+';
   static const _topicLeaderUpdate = 'beta/flowhub/leader/update';
@@ -305,6 +337,8 @@ class MqttDataSource implements IMqttDataSource {
     return false;
   }
 
+  final StreamController<Map<String, dynamic>> _staffListController =
+      StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<bool> _connectionController =
       StreamController<bool>.broadcast();
   // final StreamController<({String orderNo, String menuName})>
@@ -317,8 +351,10 @@ class MqttDataSource implements IMqttDataSource {
       StreamController<String>.broadcast();
   // final StreamController<String> _qrCompleteController =
   //     StreamController<String>.broadcast();
-  final StreamController<({String raw, String source})> _qrCompleteController =
-      StreamController<({String raw, String source})>.broadcast();
+  // final StreamController<({String raw, String source})> _qrCompleteController =
+  //     StreamController<({String raw, String source})>.broadcast();
+  final StreamController<({String raw, String source, String eventId})> _qrCompleteController =
+      StreamController<({String raw, String source, String eventId})>.broadcast();
   final StreamController<FleetHeartbeatEvent> _fleetHeartbeatController =
       StreamController<FleetHeartbeatEvent>.broadcast();
   final StreamController<Order> _kioskOrderController =
@@ -369,10 +405,16 @@ class MqttDataSource implements IMqttDataSource {
 
   @override
   Stream<String> get barcodeScanStream => _barcodeScanController.stream;
+  @override
+  Stream<({String raw, String source})> get brewScanStream =>
+      _brewScanController.stream;
+  final StreamController<({String raw, String source})> _brewScanController =
+      StreamController<({String raw, String source})>.broadcast();
 
   @override
   // Stream<String> get qrCompleteStream => _qrCompleteController.stream;
-  Stream<({String raw, String source})> get qrCompleteStream => _qrCompleteController.stream;
+  // Stream<({String raw, String source})> get qrCompleteStream => _qrCompleteController.stream;
+  Stream<({String raw, String source, String eventId})> get qrCompleteStream => _qrCompleteController.stream;
 
   /// The sending device, from the `eventId` the Flow devices build as
   /// `<device>-<millis>` (e.g. `flow-qr-reader-call-1792586087235` →
@@ -558,6 +600,8 @@ class MqttDataSource implements IMqttDataSource {
     }
     // Either role: staff can switch board contents from any FlowHub.
     client.subscribe(_topicBoardCatalogWildcard, MqttQos.atLeastOnce);
+    // Either role: the staff list is shared by every FlowHub.
+    client.subscribe(_topicStaffList, MqttQos.atLeastOnce);
     if (FlowHubIdentity.role == FlowHubRole.leader) {
       client.subscribe(_topicQrOrder, MqttQos.atLeastOnce);
       client.subscribe(_topicQrComplete, MqttQos.atLeastOnce);
@@ -658,6 +702,11 @@ class MqttDataSource implements IMqttDataSource {
 
         final Map<String, dynamic> json = jsonDecode(payload);
 
+        if (event.topic == _topicStaffList) {
+          _staffListController.add(json);
+          continue;
+        }
+
         if (event.topic == _topicQrOrder) {
           final raw = json['raw']?.toString() ?? '';
           Log.d(_tag, 'beta/qr/order received: $raw');
@@ -668,6 +717,9 @@ class MqttDataSource implements IMqttDataSource {
             payload: json,
           ));
           if (raw.isNotEmpty) _barcodeScanController.add(raw);
+          if (raw.isNotEmpty) {
+            _brewScanController.add((raw: raw, source: eventSource(json)));
+          }
           continue;
         }
 
@@ -682,7 +734,12 @@ class MqttDataSource implements IMqttDataSource {
           ));
           // if (raw.isNotEmpty) _qrCompleteController.add(raw);
           if (raw.isNotEmpty) {
-            _qrCompleteController.add((raw: raw, source: eventSource(json)));
+            // _qrCompleteController.add((raw: raw, source: eventSource(json)));
+            _qrCompleteController.add((
+              raw: raw,
+              source: eventSource(json),
+              eventId: json['eventId']?.toString() ?? '',
+            ));
           }
           continue;
         }
@@ -905,7 +962,9 @@ class MqttDataSource implements IMqttDataSource {
   /// the old WebSocket sendOrderReady. Not retained, same reasoning as
   /// [publishStartCalibration].
   @override
-  Future<void> publishOrderReady(Order order, SubItem subItem) async {
+  // Future<void> publishOrderReady(Order order, SubItem subItem) async {
+  Future<void> publishOrderReady(Order order, SubItem subItem,
+      {bool reopened = false}) async {
     final client = _client;
     if (client == null ||
         client.connectionStatus?.state != MqttConnectionState.connected) {
@@ -927,6 +986,8 @@ class MqttDataSource implements IMqttDataSource {
       'lang': order.language,
       // POS orders: the receipt QR's value, so a receipt scan finds the order.
       if (order.receiptNo.isNotEmpty) 'receiptNo': order.receiptNo,
+      // Moved back from DONE to CALL by hand: not a CALL scan.
+      if (reopened) 'reopened': true,
       'timestamp': DateTime.now().toIso8601String(),
     });
     final builder = MqttClientPayloadBuilder();
@@ -961,6 +1022,89 @@ class MqttDataSource implements IMqttDataSource {
     client.publishMessage(
         _topicPickuptableCommand, MqttQos.atLeastOnce, builder.payload!);
     Log.d(_tag, 'ORDER_CANCELLED published: $orderNo');
+    unawaited(MqttOrderAuditLogger.log(
+      topic: _topicPickuptableCommand,
+      direction: 'out',
+      orderNo: orderNo,
+      payload: jsonDecode(payload),
+    ));
+  }
+
+  /// Leader-only: see the interface doc comment.
+  @override
+  Future<void> publishOrderDump(String orderNo) async {
+    final client = _client;
+    if (client == null ||
+        client.connectionStatus?.state != MqttConnectionState.connected) {
+      Log.w(_tag, 'publishOrderDump skipped — not connected');
+      return;
+    }
+    final payload = jsonEncode({
+      'type': 'ORDER_DUMP',
+      'orderNo': orderNo,
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+    final builder = MqttClientPayloadBuilder();
+    builder.addUTF8String(payload);
+    client.publishMessage(
+        _topicPickuptableCommand, MqttQos.atLeastOnce, builder.payload!);
+    Log.d(_tag, 'ORDER_DUMP published: $orderNo');
+    unawaited(MqttOrderAuditLogger.log(
+      topic: _topicPickuptableCommand,
+      direction: 'out',
+      orderNo: orderNo,
+      payload: jsonDecode(payload),
+    ));
+  }
+
+  /// Leader-only: see the interface doc comment.
+  @override
+  Future<void> publishOrderDone(String orderNo) async {
+    final client = _client;
+    if (client == null ||
+        client.connectionStatus?.state != MqttConnectionState.connected) {
+      Log.w(_tag, 'publishOrderDone skipped — not connected');
+      return;
+    }
+    final payload = jsonEncode({
+      'type': 'ORDER_DONE',
+      'orderNo': orderNo,
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+    final builder = MqttClientPayloadBuilder();
+    builder.addUTF8String(payload);
+    client.publishMessage(
+        _topicPickuptableCommand, MqttQos.atLeastOnce, builder.payload!);
+    Log.d(_tag, 'ORDER_DONE published: $orderNo');
+    unawaited(MqttOrderAuditLogger.log(
+      topic: _topicPickuptableCommand,
+      direction: 'out',
+      orderNo: orderNo,
+      payload: jsonDecode(payload),
+    ));
+  }
+
+  /// Leader-only: see the interface doc comment.
+  @override
+  Future<void> publishOrderRecall(String orderNo, int seq, String menuName) async {
+    final client = _client;
+    if (client == null ||
+        client.connectionStatus?.state != MqttConnectionState.connected) {
+      Log.w(_tag, 'publishOrderRecall skipped — not connected');
+      return;
+    }
+    final payload = jsonEncode({
+      'type': 'ORDER_RECALL',
+      'orderNo': orderNo,
+      'seq': seq,
+      'menuName': menuName,
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+    final builder = MqttClientPayloadBuilder();
+    builder.addUTF8String(payload);
+    client.publishMessage(
+        _topicPickuptableCommand, MqttQos.atLeastOnce, builder.payload!);
+    Log.d(_tag, 'ORDER_RECALL published: $orderNo #$seq');
     unawaited(MqttOrderAuditLogger.log(
       topic: _topicPickuptableCommand,
       direction: 'out',
@@ -1013,6 +1157,20 @@ class MqttDataSource implements IMqttDataSource {
   @override
   Future<void> publishPromoTrigger(Map<String, dynamic> body) async {
     _publishJson(_topicPromoTrigger, body);
+  }
+
+  @override
+  Future<void> publishStoreStatus(Map<String, dynamic> body) async {
+    _publishJson(_topicStoreStatus, body, retain: true);
+  }
+
+  @override
+  Stream<Map<String, dynamic>> get staffListStream =>
+      _staffListController.stream;
+
+  @override
+  Future<void> publishStaffList(Map<String, dynamic> body) async {
+    _publishJson(_topicStaffList, body, retain: true);
   }
 
   @override
@@ -1527,9 +1685,11 @@ class MqttDataSource implements IMqttDataSource {
     _heartbeatTimer?.cancel();
     _retryTimer?.cancel();
     _client?.disconnect();
+    _staffListController.close();
     _connectionController.close();
     _pickupCompleteController.close();
     _barcodeScanController.close();
+    _brewScanController.close();
     _qrCompleteController.close();
     _fleetHeartbeatController.close();
     _kioskOrderController.close();

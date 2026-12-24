@@ -25,4 +25,8 @@ abstract class OrderStoreRepository {
 
   /// Order versions Flow Manager rejected for good.
   Stream<OrderSyncRejection> get rejections;
+
+  /// How many orders have a version Flow Manager has not acked yet (after
+  /// the saves already queued).
+  Future<int> pendingSyncCount();
 }

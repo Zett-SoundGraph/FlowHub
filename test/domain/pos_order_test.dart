@@ -2,6 +2,8 @@ import 'package:flowhub/data/mappers/pos_order_parser.dart';
 import 'package:flowhub/domain/entities/cloud/cloud_identity.dart';
 import 'package:flowhub/domain/entities/device/device.dart';
 import 'package:flowhub/domain/entities/order/order.dart';
+import 'package:flowhub/domain/entities/sub_item/sub_item.dart';
+import 'package:flowhub/domain/enums/order_type.dart';
 import 'package:flowhub/domain/entities/pos_order/pos_order_ack.dart';
 import 'package:flowhub/domain/entities/pos_order/pos_order_message.dart';
 import 'package:flowhub/domain/exception/base_exception.dart';
@@ -132,6 +134,39 @@ void main() {
       expect(m.order!.items.first.manual, isTrue);
       expect(m.order!.items.first.selectedOptions.single.name, 'Extra Shot');
       expect(m.order!.items.first.selectedOptions.single.optionNo, '');
+    });
+
+    test('a MIXED order keeps each cup takeout / dine-in', () {
+      final Map<String, dynamic> json = _newJson();
+      final Map<String, dynamic> order = json['order'] as Map<String, dynamic>;
+      order['orderType'] = 'MIXED';
+      order['items'] = <Map<String, dynamic>>[
+        <String, dynamic>{'seq': 1, 'skuNo': 'BVSG0001', 'menuName': 'A',
+            'quantity': 2, 'orderType': 'TAKEOUT'},
+        <String, dynamic>{'seq': 2, 'skuNo': 'UNMAPPED', 'name': 'B',
+            'orderType': 'DINE_IN'},
+        <String, dynamic>{'seq': 3, 'skuNo': 'BVSG0002', 'menuName': 'C',
+            'orderType': 'SOMETHING'},
+      ];
+      final Order parsed = PosOrderParser.parse(json).order!;
+      expect(parsed.orderType, OrderType.mixed);
+      expect(parsed.items.map((SubItem i) => i.orderType), <OrderType?>[
+        OrderType.takeout,
+        OrderType.takeout,
+        OrderType.dineIn,
+        null,
+      ]);
+    });
+
+    test('no orderType keeps today\'s behavior; cups take the order value', () {
+      final Order plain = PosOrderParser.parse(_newJson()).order!;
+      expect(plain.orderType, OrderType.takeout);
+      expect(plain.items.single.orderType, isNull);
+      final Map<String, dynamic> json = _newJson();
+      (json['order'] as Map<String, dynamic>)['orderType'] = 'DINE_IN';
+      final Order dineIn = PosOrderParser.parse(json).order!;
+      expect(dineIn.orderType, OrderType.dineIn);
+      expect(dineIn.items.single.orderType, OrderType.dineIn);
     });
 
     test('an UNMAPPED SKU becomes a manual cup', () {

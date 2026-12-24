@@ -417,7 +417,11 @@ extension _FlowHubCubitManufacturingExtension on FlowHubCubit {
   /// 1. Look up the order and sub-item from current state
   /// 2. Call [_completeCooking] use case
   /// 3. Log any failure
-  Future<void> _autoSendOrderReady(String orderNo, int subItemIndex) async {
+  // Future<void> _autoSendOrderReady(String orderNo, int subItemIndex) async {
+  /// [reopened]: moved back from DONE to CALL by hand (see
+  /// OrderRepository.completeCooking).
+  Future<void> _autoSendOrderReady(String orderNo, int subItemIndex,
+      {bool reopened = false}) async {
     final orderIndex = state.orders.indexWhere((o) => o.orderNo == orderNo);
     if (orderIndex == -1) return;
     final order = state.orders[orderIndex];
@@ -428,7 +432,23 @@ extension _FlowHubCubitManufacturingExtension on FlowHubCubit {
     //   // CompleteCookingUseCase sends nothing for it; logged here for QA.
     //   Log.i('FlowHub', 'ORDER_READY skipped for dine-in $orderNo#${subItemIndex + 1}');
     // }
-    (await _completeCooking((order: order, subItem: subItem))).fold(
+    // Dine-in cups are handed over by staff when Call is set to tell
+    // takeout and dine-in apart (Device Setting > QR Reader).
+    if (!this._sendsToPickupTable(subItem)) {
+      Log.i(
+        'FlowHub',
+        'ORDER_READY not sent for dine-in $orderNo#${subItemIndex + 1} '
+            '(handed over by staff)',
+      );
+      return;
+    }
+    // (await _completeCooking((order: order, subItem: subItem))).fold(
+    (await _completeCooking((
+      order: this._orderForPickupTable(order),
+      subItem: subItem,
+      reopened: reopened,
+    )))
+        .fold(
       (e) => Log.e('FlowHub', 'Auto order-ready failed for $orderNo: ${e.message}'),
       (_) {},
     );

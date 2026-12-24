@@ -28,10 +28,14 @@ class OrderRepositoryImpl implements OrderRepository {
 
   @override
   Stream<String> get barcodeScanStream => _mqttDataSource.barcodeScanStream;
+  @override
+  Stream<({String raw, String source})> get brewScanStream =>
+      _mqttDataSource.brewScanStream;
 
   @override
   // Stream<String> get qrCompleteStream => _mqttDataSource.qrCompleteStream;
-  Stream<({String raw, String source})> get qrCompleteStream =>
+  // Stream<({String raw, String source})> get qrCompleteStream =>
+  Stream<({String raw, String source, String eventId})> get qrCompleteStream =>
       _mqttDataSource.qrCompleteStream;
 
   @override
@@ -166,9 +170,13 @@ class OrderRepositoryImpl implements OrderRepository {
   }
 
   @override
-  Future<bool> completeCooking(Order order, SubItem subItem) async {
+  // Future<bool> completeCooking(Order order, SubItem subItem) async {
+  Future<bool> completeCooking(Order order, SubItem subItem,
+      {bool reopened = false}) async {
     try {
-      await _mqttDataSource.publishOrderReady(order, subItem);
+      // await _mqttDataSource.publishOrderReady(order, subItem);
+      await _mqttDataSource.publishOrderReady(order, subItem,
+          reopened: reopened);
       return true;
     } catch (e) {
       return false;
@@ -179,6 +187,36 @@ class OrderRepositoryImpl implements OrderRepository {
   Future<bool> notifyOrderCancelled(String orderNo) async {
     try {
       await _mqttDataSource.publishOrderCancelled(orderNo);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> notifyOrderDump(String orderNo) async {
+    try {
+      await _mqttDataSource.publishOrderDump(orderNo);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> notifyOrderDone(String orderNo) async {
+    try {
+      await _mqttDataSource.publishOrderDone(orderNo);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> notifyOrderRecall(String orderNo, int seq, String menuName) async {
+    try {
+      await _mqttDataSource.publishOrderRecall(orderNo, seq, menuName);
       return true;
     } catch (e) {
       return false;
