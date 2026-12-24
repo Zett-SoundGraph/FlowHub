@@ -87,17 +87,22 @@ class BoardContentCubit extends Cubit<BoardContentState> {
   void selectPromoDuration(int seconds) =>
       emit(state.copyWith(promoDurationSec: seconds));
 
+  static const String _notConnected =
+      'the local MQTT broker is not connected. Try again.';
+
   Future<void> applyContent(BoardCatalog board) async {
     final String? contentId = state.selectedContent[board.deviceId];
     if (contentId == null || state.isSending) return;
     emit(state.copyWith(isSending: true));
     try {
-      await _showContent(board,
+      final bool sent = await _showContent(board,
           contentId: contentId, durationSec: state.contentDurationSec);
       if (!isClosed) {
         emit(state.copyWith(
-            lastSent: 'Sent to ${board.displayName}: $contentId'
-                '${_durationLabel(state.contentDurationSec)}'));
+            lastSent: sent
+                ? 'Sent to ${board.displayName}: $contentId'
+                    '${_durationLabel(state.contentDurationSec)}'
+                : 'Not sent to ${board.displayName}: $_notConnected'));
       }
     } finally {
       if (!isClosed) emit(state.copyWith(isSending: false));
@@ -109,7 +114,7 @@ class BoardContentCubit extends Cubit<BoardContentState> {
     if (campaignId == null || state.isSending) return;
     emit(state.copyWith(isSending: true));
     try {
-      await _triggerPromo(
+      final bool sent = await _triggerPromo(
         campaignId: campaignId,
         priority: state.promoPriority,
         durationSec: state.promoDurationSec,
@@ -120,8 +125,10 @@ class BoardContentCubit extends Cubit<BoardContentState> {
             ? 'all Promotion Boards'
             : '${state.promoTargets.length} board(s)';
         emit(state.copyWith(
-            lastSent: 'Campaign $campaignId sent to $to'
-                '${_durationLabel(state.promoDurationSec)}'));
+            lastSent: sent
+                ? 'Campaign $campaignId sent to $to'
+                    '${_durationLabel(state.promoDurationSec)}'
+                : 'Campaign $campaignId not sent: $_notConnected'));
       }
     } finally {
       if (!isClosed) emit(state.copyWith(isSending: false));

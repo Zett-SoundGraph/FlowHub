@@ -9,16 +9,17 @@ abstract class BoardContentRepository {
   /// The catalogs known now.
   Map<String, BoardCatalog> get catalogs;
 
-  /// Shows [contentId] on [board] for [durationSec] (0: no limit).
-  Future<void> showContent(
+  /// Shows [contentId] on [board] for [durationSec] (0: no limit). False
+  /// when the command could not be sent (broker not connected).
+  Future<bool> showContent(
     BoardCatalog board, {
     required String contentId,
     required int durationSec,
   });
 
   /// Switches Promotion Boards to [campaignId]; only [deviceIds] when not
-  /// empty, else every Promotion Board.
-  Future<void> triggerPromo({
+  /// empty, else every Promotion Board. False when not sent.
+  Future<bool> triggerPromo({
     required String campaignId,
     required int priority,
     required int durationSec,

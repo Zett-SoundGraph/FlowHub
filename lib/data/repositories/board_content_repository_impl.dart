@@ -29,7 +29,7 @@ class BoardContentRepositoryImpl implements BoardContentRepository {
       '${NetworkConstants.mqttDeviceId}-${DateTime.now().millisecondsSinceEpoch}';
 
   @override
-  Future<void> showContent(
+  Future<bool> showContent(
     BoardCatalog board, {
     required String contentId,
     required int durationSec,
@@ -46,7 +46,7 @@ class BoardContentRepositoryImpl implements BoardContentRepository {
   }
 
   @override
-  Future<void> triggerPromo({
+  Future<bool> triggerPromo({
     required String campaignId,
     required int priority,
     required int durationSec,
